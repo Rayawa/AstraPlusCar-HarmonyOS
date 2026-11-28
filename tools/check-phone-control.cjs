@@ -19,6 +19,7 @@ function load(source, name, modules = {}, logger = console) {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS }
   }).outputText;
   const context = { exports: {}, console: logger, Date, Math, Number, String, Uint8Array, ArrayBuffer,
+    TouchType: { Down: 0, Up: 1, Move: 2, Cancel: 3 },
     setTimeout, clearTimeout, setInterval, clearInterval, NavPathStack: Empty, Scroller: Empty,
     require: id => modules[id] || new Proxy({}, { get: () => Empty }) };
   vm.runInNewContext(output + `\nexports.TestClass = ${name};`, context);
@@ -250,6 +251,49 @@ const padSource = fs.readFileSync(path.join(root, 'components/LandscapeControlPa
   .split('  @Builder')[0].replace(/@Component\s*|@Prop\s*|@State\s*/g, '')
   .replace('struct LandscapeControlPad', 'class LandscapeControlPad') + '\n}';
 const Pad = load(padSource, 'LandscapeControlPad');
+const driveSource = fs.readFileSync(path.join(root, 'components/DriveControls.ets'), 'utf8')
+  .split('  @Builder')[0].replace(/@Component\s*|@Prop\s*|@State\s*/g, '')
+  .replace('struct DriveControls', 'class DriveControls') + '\n}';
+const DrivePad = load(driveSource, 'DriveControls', {
+  '../services/Haptics': { Haptics: { soft: () => {} } }
+});
+
+async function testPadRelease() {
+  for (const [Control, front, right] of [[Pad, [90, 20], [160, 90]], [DrivePad, [176, 30], [265, 122]]]) {
+    const pad = new Control();
+    pad.connected = true;
+    const calls = [];
+    pad.onStart = key => calls.push(['start', key]);
+    pad.onEnd = key => calls.push(['end', key]);
+    const touch = (type, point, id = 1) => pad.touchPad({ type,
+      changedTouches: [{ id, x: point[0], y: point[1] }] });
+    for (const release of [1, 3]) {
+      calls.length = 0;
+      touch(0, front);
+      assert.equal(pad.touchingKey, 'w', 'press feedback starts with the gesture');
+      touch(1, front, 2);
+      assert.equal(pad.touchingKey, 'w', 'an unrelated finger cannot release this control');
+      touch(release, front);
+      assert.deepEqual(calls, [['start', 'w'], ['end', 'w']], 'release/cancel ends motion synchronously');
+      assert.equal(pad.touchingKey, '');
+    }
+    calls.length = 0;
+    touch(0, front);
+    pad.aboutToDisappear();
+    assert.deepEqual(calls, [['start', 'w'], ['end', 'w']], 'removing a held pad ends motion');
+    assert.equal(pad.touchingKey, '');
+    calls.length = 0;
+    touch(0, front);
+    touch(2, right);
+    assert.deepEqual(calls, [['start', 'w'], ['end', 'w']], 'zone changes stop before waiting for the next direction');
+    pad.aboutToDisappear();
+    await delay(160);
+    assert.deepEqual(calls, [['start', 'w'], ['end', 'w']], 'removal cancels the pending direction switch');
+    assert.equal(pad.touchingKey, '');
+    assert.equal(pad.trackingId, -1);
+  }
+}
+
 function testLandscapeMapping() {
   const pad = new Pad();
   pad.drive = false;
@@ -278,6 +322,7 @@ function apiMock() {
   const calls = [];
   let sessions = 0;
   const api = {
+    cancelVoiceParse: () => {},
     calls,
     session: async () => { const sid = `s${++sessions}`; calls.push(['session', sid]); return { sessionId: sid }; },
     command: async (sid, seq, id, key) => { calls.push(['command', sid, seq, id, key]); return { speed: 40 }; },
@@ -562,6 +607,7 @@ async function testCancelWhileBinding() {
 (async () => {
   testParser();
   testLandscapeMapping();
+  await testPadRelease();
   testHapticsPresets();
   testRadarReadings();
   await testRadarHaptics();
@@ -576,5 +622,5 @@ async function testCancelWhileBinding() {
   await testBackgroundCancelsLaterRecoveryAttempt();
   await testLateStatusCannotAffectNewConnection();
   await testCancelWhileBinding();
-  console.log('MJPEG parser, landscape mapping, radar readings/transition haptics, LAN binding, control timing and safe stream recovery: OK');
+  console.log('MJPEG parser, landscape mapping/gesture release, radar readings/transition haptics, LAN binding, control timing and safe stream recovery: OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

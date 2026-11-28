@@ -1,4 +1,5 @@
 import { PathShape } from '@kit.ArkUI';
+import { hdsEffect } from '@kit.UIDesignKit';
 
 /** A scaled version of the portrait circular control, drawn over the camera feed. */
 @Component
@@ -20,10 +21,19 @@ export struct LandscapeControlPad {
   private switchTimer: number = -1;
 
   aboutToDisappear(): void {
-    this.clearPending();
-    if (this.heldZone.length > 0 && this.heldZone !== 'center') { this.onEnd(this.heldZone); }
-    this.heldZone = '';
-    this.trackingId = -1;
+    this.releaseTouch();
+  }
+
+  private directionKey(index: number): string {
+    return this.drive ? ['w', 'd', 's', 'a'][index] : ['left', 'e', 'right', 'q'][index];
+  }
+
+  private keyEffect(key: string): hdsEffect.HdsEffectBuilder {
+    return new hdsEffect.HdsEffectBuilder()
+      .pressShadow(this.touchingKey === key ? hdsEffect.PressShadowType.BLEND_WHITE :
+        hdsEffect.PressShadowType.NONE)
+      .pointLight({ illuminatedType: hdsEffect.PointLightIlluminatedType.CONTENT,
+        options: { color: '#CFFFF0', intensity: this.touchingKey === key ? 8 : 0, height: 90 } });
   }
 
   private px(value: number): string { return this.getUIContext().vp2px(value).toFixed(2); }
@@ -130,11 +140,13 @@ export struct LandscapeControlPad {
   // builder: ArkUI does not refresh a @Builder for by-value parameters, which used to
   // leave every label sized for the first (pre-measurement) pad diameter.
   @Builder
-  private DirectionLabel(label: string, xRatio: number, yRatio: number, widthRatio: number) {
+  private DirectionLabel(label: string, key: string, xRatio: number, yRatio: number, widthRatio: number) {
     Text(label)
       .width(this.padDiameter * widthRatio).height(24)
       .textAlign(TextAlign.Center).fontSize(this.drive ? 13 : 10)
       .fontWeight(FontWeight.Bold).fontColor(Color.White)
+      .scale({ x: this.touchingKey === key ? 0.96 : 1, y: this.touchingKey === key ? 0.96 : 1 })
+      .animation({ duration: 120, curve: Curve.EaseOut })
       .position({ x: this.padDiameter * xRatio, y: this.padDiameter * yRatio })
       .hitTestBehavior(HitTestMode.None)
   }
@@ -144,24 +156,29 @@ export struct LandscapeControlPad {
       ForEach([0, 1, 2, 3], (index: number) => {
         Stack() {
           Column().width(this.padDiameter).height(this.padDiameter)
-            .backgroundColor(this.touchingKey === (this.drive ? ['w', 'd', 's', 'a'][index] :
-              ['left', 'e', 'right', 'q'][index]) || this.activeKey === (this.drive ?
-              ['w', 'd', 's', 'a'][index] : ['left', 'e', 'right', 'q'][index]) ?
+            .backgroundColor(this.touchingKey === this.directionKey(index) || this.activeKey === this.directionKey(index) ?
               '#8862E6A7' : '#550B1B28')
+            .visualEffect(this.keyEffect(this.directionKey(index)).buildEffect())
             .clipShape(new PathShape({ commands: this.sectorPath(index) }))
           Path({ width: this.padDiameter, height: this.padDiameter, commands: this.sectorPath(index) })
             .fill(Color.Transparent).stroke('#88FFFFFF').strokeWidth(1.4)
             .width(this.padDiameter).height(this.padDiameter)
         }.width(this.padDiameter).height(this.padDiameter).hitTestBehavior(HitTestMode.None)
+          .scale({ x: this.touchingKey === this.directionKey(index) ? 0.96 : 1,
+            y: this.touchingKey === this.directionKey(index) ? 0.96 : 1 })
+          .animation({ duration: 120, curve: Curve.EaseOut })
       }, (index: number) => index.toString())
-      this.DirectionLabel(this.drive ? '前进' : '左平移', 0.29, 0.10, 0.42)
-      this.DirectionLabel(this.drive ? '左转' : '左旋转', 0, 0.43, 0.34)
-      this.DirectionLabel(this.drive ? '右转' : '右旋转', 0.66, 0.43, 0.34)
-      this.DirectionLabel(this.drive ? '后退' : '右平移', 0.29, 0.75, 0.42)
+      this.DirectionLabel(this.drive ? '前进' : '左平移', this.drive ? 'w' : 'left', 0.29, 0.10, 0.42)
+      this.DirectionLabel(this.drive ? '左转' : '左旋转', this.drive ? 'a' : 'q', 0, 0.43, 0.34)
+      this.DirectionLabel(this.drive ? '右转' : '右旋转', this.drive ? 'd' : 'e', 0.66, 0.43, 0.34)
+      this.DirectionLabel(this.drive ? '后退' : '右平移', this.drive ? 's' : 'right', 0.29, 0.75, 0.42)
       Column().width(this.padDiameter * 0.34).height(this.padDiameter * 0.34)
         .backgroundColor(this.drive ? '#99D94040' : '#880A84FF')
         .borderRadius(this.padDiameter * 0.17)
         .border({ width: 1.5, color: '#AAFFFFFF' })
+        .visualEffect(this.keyEffect('center').buildEffect())
+        .scale({ x: this.touchingKey === 'center' ? 0.94 : 1, y: this.touchingKey === 'center' ? 0.94 : 1 })
+        .animation({ duration: 120, curve: Curve.EaseOut })
         .hitTestBehavior(HitTestMode.None)
       Text(this.drive ? '停车' : (this.captureBusy ? '保存中' : '截图'))
         .textAlign(TextAlign.Center).fontSize(11).fontWeight(FontWeight.Bold)

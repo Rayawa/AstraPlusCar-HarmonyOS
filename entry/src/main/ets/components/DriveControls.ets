@@ -23,6 +23,18 @@ export struct DriveControls {
   private switchTimer: number = -1;
   private lastSliderVibration: number = 0;
 
+  aboutToDisappear(): void { this.releaseTouch(); }
+
+  // Light and press shading belong to the filled container, not Text (which is
+  // not a point-light surface). Clip after shading to preserve the key outline.
+  private keyEffect(key: string): hdsEffect.HdsEffectBuilder {
+    return new hdsEffect.HdsEffectBuilder()
+      .pressShadow(this.touchingKey === key ? hdsEffect.PressShadowType.BLEND_WHITE :
+        hdsEffect.PressShadowType.NONE)
+      .pointLight({ illuminatedType: hdsEffect.PointLightIlluminatedType.CONTENT,
+        options: { color: '#CFFFF0', intensity: this.touchingKey === key ? 8 : 0, height: 90 } });
+  }
+
   private point(radius: number, angle: number): string {
     return `${this.px(118 + radius * Math.cos(angle))} ${this.px(118 + radius * Math.sin(angle))}`;
   }
@@ -156,12 +168,12 @@ export struct DriveControls {
   }
 
   @Builder
-  private OuterKey(label: string, key: string, x: number, y: number) {
-    // HDS light uses a component's rectangular bounds; clip the fill and light only the label.
+  private OuterKey(label: string, key: string, y: number) {
     Stack({ alignContent: Alignment.TopStart }) {
       Column().width(this.rowWidth).height(244)
         .backgroundColor(this.touchingKey === key || this.activeKey === key ?
           $r('app.color.accent_green') : $r('app.color.control_side'))
+        .visualEffect(this.keyEffect(key).buildEffect())
         .clipShape(new PathShape({ commands: this.cornerPath(key) }))
         .hitTestBehavior(HitTestMode.None)
       Path({ width: this.rowWidth, height: 244, commands: this.cornerPath(key) })
@@ -172,13 +184,11 @@ export struct DriveControls {
         .fontSize(10).fontWeight(FontWeight.Bold).maxLines(1)
         .fontColor(this.touchingKey === key || this.activeKey === key ?
           $r('app.color.white') : $r('app.color.text_control'))
-        .visualEffect(new hdsEffect.HdsEffectBuilder()
-          .pointLight({ sourceType: this.touchingKey === key ? hdsEffect.PointLightSourceType.BRIGHT :
-            hdsEffect.PointLightSourceType.NONE,
-            illuminatedType: hdsEffect.PointLightIlluminatedType.CONTENT,
-            options: { color: '#FFFFFF', intensity: 5, height: 60 } }).buildEffect())
-        .position({ x: x, y: y }).hitTestBehavior(HitTestMode.None)
+        .position({ x: key === 'e' || key === 'right' ? this.rowWidth - 76 : 12, y: y })
+        .hitTestBehavior(HitTestMode.None)
     }.width('100%').height(244).hitTestBehavior(HitTestMode.None)
+      .scale({ x: this.touchingKey === key ? 0.96 : 1, y: this.touchingKey === key ? 0.96 : 1 })
+      .animation({ duration: 120, curve: Curve.EaseOut })
   }
 
   @Builder
@@ -187,21 +197,18 @@ export struct DriveControls {
       .fontSize(12).fontWeight(FontWeight.Bold)
       .fontColor(this.touchingKey === key || this.activeKey === key ?
         $r('app.color.white') : $r('app.color.text_control'))
-      .visualEffect(new hdsEffect.HdsEffectBuilder()
-        .pointLight({ sourceType: this.touchingKey === key ? hdsEffect.PointLightSourceType.BRIGHT :
-          hdsEffect.PointLightSourceType.NONE,
-          illuminatedType: hdsEffect.PointLightIlluminatedType.CONTENT,
-          options: { color: '#FFFFFF', intensity: 5, height: 60 } }).buildEffect())
+      .scale({ x: this.touchingKey === key ? 0.96 : 1, y: this.touchingKey === key ? 0.96 : 1 })
+      .animation({ duration: 120, curve: Curve.EaseOut })
       .position({ x: x, y: y }).hitTestBehavior(HitTestMode.None)
   }
 
   build() {
     Column({ space: 8 }) {
       Stack({ alignContent: Alignment.Center }) {
-        this.OuterKey('左旋转', 'q', 12, 31)
-        this.OuterKey('右旋转', 'e', this.rowWidth - 76, 31)
-        this.OuterKey('左平移', 'left', 12, 189)
-        this.OuterKey('右平移', 'right', this.rowWidth - 76, 189)
+        this.OuterKey('左旋转', 'q', 31)
+        this.OuterKey('右旋转', 'e', 31)
+        this.OuterKey('左平移', 'left', 189)
+        this.OuterKey('右平移', 'right', 189)
         Stack({ alignContent: Alignment.Center }) {
           Column().width(236).height(236).borderRadius(118)
             .backgroundColor($r('app.color.control_separator'))
@@ -212,6 +219,7 @@ export struct DriveControls {
                 .backgroundColor(this.touchingKey === ['w', 'd', 's', 'a'][index] ||
                   this.activeKey === ['w', 'd', 's', 'a'][index] ?
                   $r('app.color.accent_green') : $r('app.color.control_idle'))
+                .visualEffect(this.keyEffect(['w', 'd', 's', 'a'][index]).buildEffect())
                 .clipShape(new PathShape({ commands: this.sectorPath(index) }))
               Path({ width: 236, height: 236, commands: this.sectorPath(index) })
                 .fill(Color.Transparent)
@@ -223,6 +231,9 @@ export struct DriveControls {
                   $r('app.color.control_border')).strokeWidth(1.5)
                 .width(236).height(236)
             }.width(236).height(236).hitTestBehavior(HitTestMode.None)
+              .scale({ x: this.touchingKey === ['w', 'd', 's', 'a'][index] ? 0.96 : 1,
+                y: this.touchingKey === ['w', 'd', 's', 'a'][index] ? 0.96 : 1 })
+              .animation({ duration: 120, curve: Curve.EaseOut })
           }, (index: number) => index.toString())
           this.Direction('前进', 'w', 89, 21)
           this.Direction('左转', 'a', 7, 104)
@@ -233,6 +244,7 @@ export struct DriveControls {
               .backgroundColor($r('app.color.control_separator'))
             Column().width(64).height(64).borderRadius(32)
               .backgroundColor($r('app.color.accent_green'))
+              .visualEffect(this.keyEffect('capture').buildEffect())
               .border({ width: 1.5, color: $r('app.color.control_border') })
               .shadow({ radius: this.touchingKey === 'capture' ? 12 : 0,
                 color: '#6662E6A7', offsetY: 2 })
@@ -240,6 +252,7 @@ export struct DriveControls {
           }.width(76).height(76)
             .scale({ x: this.touchingKey === 'capture' ? 0.94 : 1,
               y: this.touchingKey === 'capture' ? 0.94 : 1 })
+            .animation({ duration: 120, curve: Curve.EaseOut })
         }.width(236).height(236).hitTestBehavior(HitTestMode.None)
       }.width('100%').height(244)
         .onAreaChange((oldValue: Area, newValue: Area) => {

@@ -193,6 +193,8 @@ function page() {
   p.voiceRecognition = { stop: () => calls.push(['asr-stop']), discardPending: () => calls.push(['asr-discard']) };
   let session = 0, speed = 40;
   p.api = {
+    cancelVoiceParse: () => {},
+    parseVoice: async () => { throw new Error('semantic service unavailable'); },
     session: async () => ({ sessionId: `s${++session}` }),
     command: async (sid, seq, id, key) => { calls.push(['command', key]); return { speed, accepted: true }; },
     stop: async sid => { calls.push(['stop', sid]); },
@@ -434,6 +436,190 @@ async function testSpokenContinuation() {
   assert.equal(limit.calls.filter(call => call[0] === 'command').length, 1);
   limit.p.exitVoiceMode();
 }
+
+const semanticResponse = (id, commands = [{ kind: 'move', key: 'w', value: 2000, label: 'untrusted label' }]) =>
+  ({ ok: true, requestId: id, status: 'ready', commands, question: '' });
+
+async function testSemanticPreviewAndClarification() {
+  const { p, calls, timers } = page();
+  const requests = [];
+  p.api.parseVoice = async (...args) => { requests.push(args); return semanticResponse(args[0]); };
+  await p.executeVoiceCommand('帮我往前挪两秒');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0][1], '帮我往前挪两秒');
+  assert.equal(requests[0][3], 40);
+  assert.equal(p.voiceNeedsConfirmation, true);
+  assert.equal(p.voiceParsing, false);
+  assert.equal(p.voicePlanText, '前进 2 秒', 'the client derives the displayed label from validated parameters');
+  assert.equal(calls.filter(c => c[0] === 'command').length, 0, 'model output never moves the car before confirmation');
+  await p.executeVoiceCommand('确认执行');
+  await p.executeVoiceCommand('确认执行');
+  assert.equal(requests.length, 1, 'double confirmation does not create another model request');
+  assert.equal(calls.filter(c => c[0] === 'command').length, 1);
+  assert.equal(p.voiceNeedsConfirmation, false);
+  timers.advance(2000); await tick();
+  assert.equal(p.activeKey, '');
+  let pass = 0;
+  p.api.parseVoice = async (...args) => {
+    requests.push(args);
+    return ++pass === 1 ? { ok: true, requestId: args[0], status: 'clarify', commands: [], question: '前进几秒？' } :
+      semanticResponse(args[0]);
+  };
+  await p.executeVoiceCommand('往前挪一点');
+  assert.equal(p.voiceNeedsConfirmation, false);
+  assert.equal(p.voiceCommandText, '前进几秒？');
+  await p.executeVoiceCommand('两秒');
+  assert.equal(requests.at(-1)[2], '往前挪一点', 'a follow-up carries only the unfinished request as context');
+  assert.equal(p.voiceNeedsConfirmation, true);
+  timers.advance(15000);
+  assert.equal(p.voiceNeedsConfirmation, false, 'an old preview expires instead of remaining executable');
+  assert.match(p.voiceCommandText, /过期/);
+  await p.executeVoiceCommand('确认执行');
+  assert.equal(calls.filter(c => c[0] === 'command').length, 1);
+  p.exitVoiceMode();
+  assert.equal(timers.count, 0);
+}
+
+async function testSemanticLimitsAndFailures() {
+  for (const commands of [[null], [], [{ kind: 'move', key: 'z', value: 2000 }],
+    [{ kind: 'move', key: 'w', value: 10001 }], [{ kind: 'move', key: 'w', value: true }],
+    [{ kind: 'move', key: 'w', value: 2000, extra: 'run' }],
+    [{ kind: 'speed', key: '', value: 101 }], [{ kind: 'speedStep', key: '', value: 5 }],
+    [{ kind: 'stop', key: '', value: 0 }, { kind: 'move', key: 'w', value: 2000 }],
+    Array.from({ length: 4 }, () => ({ kind: 'move', key: 'w', value: 10000 }))]) {
+    assert.ok(Commands.semanticPlan(commands).error.length > 0, JSON.stringify(commands));
+  }
+  for (const result of [null, { ok: true, requestId: 'stale', status: 'ready', commands: [], question: '' },
+    { ok: true, status: 'clarify', commands: [{ kind: 'move', key: 'w', value: 2000 }], question: '几秒？' },
+    { ok: true, status: 'clarify', commands: [], question: '' },
+    { ok: true, status: 'ready', commands: [{ kind: 'move', key: 'w', value: 20 }], question: '' }]) {
+    const { p, calls } = page();
+    p.api.parseVoice = async id => result === null ? null : { requestId: id, ...result };
+    await p.executeVoiceCommand('帮我慢慢挪一下');
+    assert.match(p.voiceCommandText, /未执行/);
+    assert.equal(p.voiceNeedsConfirmation, false);
+    assert.equal(calls.filter(c => c[0] === 'command').length, 0);
+    p.exitVoiceMode();
+  }
+  const { p, calls } = page();
+  await p.executeVoiceCommand('前进三秒');
+  p.api.parseVoice = async () => { throw new Error('自然语言服务未配置'); };
+  await p.executeVoiceCommand('慢慢往前挪两秒');
+  assert.ok(calls.some(c => c[0] === 'stop'), 'understanding an unknown phrase first stops the old movement');
+  assert.equal(p.activeKey, '');
+  assert.equal(p.voiceMotionTimer, -1);
+  assert.match(p.voiceCommandText, /未配置/);
+  await p.executeVoiceCommand('右转半秒');
+  assert.equal(p.activeKey, 'd', 'explicit local commands still work when the model is unavailable');
+  p.exitVoiceMode();
+}
+
+async function testSemanticCancellation() {
+  for (const action of ['stop', 'spoken-stop', 'cancel', 'exit', 'back', 'rotate', 'disconnect',
+    'background', 'connection', 'gallery', 'local', 'new-semantic']) {
+    const { p, calls, timers } = page();
+    const pending = deferred();
+    let firstId, count = 0;
+    p.api.parseVoice = async id => {
+      if (++count === 1) { firstId = id; return pending.promise; }
+      return { ok: true, requestId: id, status: 'clarify', commands: [], question: '新的追问' };
+    };
+    const old = p.executeVoiceCommand('帮我向前挪两秒'); await tick();
+    assert.equal(p.voiceParsing, true);
+    if (action === 'stop') p.emergencyStop();
+    if (action === 'spoken-stop') await p.executeVoiceCommand('赶紧停下别动了');
+    if (action === 'cancel') await p.executeVoiceCommand('算了');
+    if (action === 'exit') p.exitVoiceMode();
+    if (action === 'back') p.onBackPress();
+    if (action === 'rotate') p.updateViewport(800, 350);
+    if (action === 'disconnect') p.disconnect();
+    if (action === 'background') p.onPageHide();
+    if (action === 'connection') p.openConnectionSheet();
+    if (action === 'gallery') { p.refreshCaptures = () => {}; p.openGallery(); }
+    if (action === 'local') await p.executeVoiceCommand('右转一秒');
+    if (action === 'new-semantic') await p.executeVoiceCommand('帮我向后挪两秒');
+    pending.resolve(semanticResponse(firstId)); await old;
+    assert.equal(p.voiceNeedsConfirmation, false, `${action}: an old response cannot create an executable preview`);
+    assert.equal(p.voiceParsing, false);
+    if (action === 'local') assert.equal(p.activeKey, 'd', 'an old response cannot override a newer local command');
+    else assert.equal(calls.filter(c => c[0] === 'command').length, 0, action);
+    if (action === 'new-semantic') assert.equal(p.voiceCommandText, '新的追问');
+    p.exitVoiceMode();
+    assert.equal(timers.count, 0);
+  }
+}
+
+async function testMalformedSpeechStillStops() {
+  for (const text of ['', '字'.repeat(241)]) {
+    const { p, calls, timers } = page();
+    await p.executeVoiceCommand('前进三秒');
+    await p.executeVoiceCommand(text);
+    assert.equal(p.activeKey, '', 'invalid speech cannot leave renewals active after clearing the movement timer');
+    assert.equal(p.renewTimer, -1);
+    assert.equal(p.voiceMotionTimer, -1);
+    assert.ok(calls.some(c => c[0] === 'stop'));
+    p.exitVoiceMode();
+    assert.equal(timers.count, 0);
+  }
+  const { p } = page();
+  await p.executeVoiceCommand('前进三秒');
+  let parses = 0;
+  p.api.stop = async () => { throw new Error('stop unavailable'); };
+  p.api.parseVoice = async () => { parses++; throw new Error('should not parse'); };
+  await p.executeVoiceCommand('帮我缓缓向右挪两秒');
+  assert.equal(parses, 0, 'a failed stop acknowledgement prevents model planning');
+  assert.match(p.voiceCommandText, /停车未确认/);
+  p.exitVoiceMode();
+}
+
+async function testSemanticHttpTransport() {
+  const timers = clock(), tasks = [];
+  const Api = load('services/PhoneApi.ets', 'PhoneApi', {
+    '@kit.NetworkKit': { http: {
+      RequestMethod: { POST: 'POST', GET: 'GET' }, HttpDataType: { STRING: 0 },
+      createHttp: () => {
+        const pending = deferred();
+        const task = { ...pending, destroyed: false,
+          request: (url, options) => { task.url = url; task.options = options; return pending.promise; },
+          destroy: () => { task.destroyed = true; }
+        };
+        tasks.push(task); return task;
+      }
+    } }
+  }, timers);
+  const api = new Api();
+  const first = api.parseVoice('voice-1', '挪两秒', '', 40);
+  const cancelled = assert.rejects(first, /取消/);
+  api.cancelVoiceParse(); await cancelled;
+  assert.equal(tasks[0].destroyed, true);
+  assert.equal(timers.count, 0, 'cancelling releases the absolute timeout immediately');
+  const second = api.parseVoice('voice-2', '挪两秒', '上一轮', 40);
+  assert.equal(tasks[1].url, 'http://192.168.8.204:8080/api/v1/voice/parse');
+  assert.deepEqual(JSON.parse(tasks[1].options.extraData),
+    { requestId: 'voice-2', text: '挪两秒', context: '上一轮', currentSpeed: 40 });
+  assert.equal(tasks[1].options.readTimeout, 8000);
+  tasks[1].resolve({ responseCode: 200, result: JSON.stringify(semanticResponse('voice-2')) });
+  assert.equal((await second).requestId, 'voice-2');
+  const timed = api.parseVoice('voice-3', '挪两秒', '', 40);
+  const timedOut = assert.rejects(timed, /超时/);
+  timers.advance(9000); await timedOut;
+  assert.equal(tasks[2].destroyed, true);
+  assert.equal(timers.count, 0);
+  const error = api.parseVoice('voice-4', '挪两秒', '', 40);
+  const unavailable = assert.rejects(error, /未启用/);
+  tasks[3].resolve({ responseCode: 503, result: JSON.stringify({ code: 'voice_not_configured', message: '未启用' }) });
+  await unavailable;
+  assert.equal(timers.count, 0);
+  const voice = api.parseVoice('voice-5', '挪两秒', '', 40);
+  const cancelledVoice = assert.rejects(voice, /取消/);
+  const status = api.status();
+  assert.equal(tasks[5].options.readTimeout, 2000, 'control/status keep their original timeout');
+  api.cancelVoiceParse(); await cancelledVoice;
+  assert.equal(tasks[5].destroyed, false, 'voice cancellation leaves other HTTP requests alive');
+  tasks[5].resolve({ responseCode: 200, result: JSON.stringify({ mode: 'phone', speed: 40 }) });
+  assert.equal((await status).speed, 40);
+  assert.equal(timers.count, 0);
+}
 (async () => {
   testParser();
   await testRecognition();
@@ -447,5 +633,10 @@ async function testSpokenContinuation() {
   await testQueueFailures();
   await testCaptureInQueue();
   await testSpokenContinuation();
-  console.log('Voice synonyms/complete plans, ASR lifecycle, acknowledged sequencing, timing, cancellation, failure isolation and haptics: OK');
+  await testSemanticPreviewAndClarification();
+  await testSemanticLimitsAndFailures();
+  await testSemanticCancellation();
+  await testMalformedSpeechStillStops();
+  await testSemanticHttpTransport();
+  console.log('Voice local/semantic plans, clarification/confirmation, HTTP deadlines, stale-result isolation, ASR lifecycle and safe execution: OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

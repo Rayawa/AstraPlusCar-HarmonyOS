@@ -23,11 +23,11 @@ struct ConnectionChip {
     .borderRadius(this.car ? 12 : 9).border({ width: 0.5, color: this.ready ?
       $r('app.color.accent_green_border') : $r('app.color.danger_border') })
     .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
+    .animation({ duration: 120, curve: Curve.EaseOut })
     .visualEffect(new hdsEffect.HdsEffectBuilder()
       .pressShadow(this.pressed ? hdsEffect.PressShadowType.BLEND_WHITE : hdsEffect.PressShadowType.NONE)
-      .pointLight({ sourceType: this.pressed ? hdsEffect.PointLightSourceType.BRIGHT : hdsEffect.PointLightSourceType.NONE,
-        illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
-        options: { color: '#FFFFFF', intensity: 7, height: 100 } }).buildEffect())
+      .pointLight({ illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
+        options: { color: '#FFFFFF', intensity: this.pressed ? 7 : 0, height: 100 } }).buildEffect())
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) { this.pressed = true; Haptics.hard(); }
       if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressed = false; }

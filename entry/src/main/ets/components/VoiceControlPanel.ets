@@ -6,16 +6,21 @@ export struct VoiceControlPanel {
   @Prop plan: string = '';
   @Prop compact: boolean = false;
   @Prop captureBusy: boolean = false;
+  @Prop needsConfirmation: boolean = false;
+  @Prop parsing: boolean = false;
+  onConfirm: () => void = () => {};
+  onCancel: () => void = () => {};
   onCapture: () => void = () => {};
 
   build() {
     Column({ space: this.compact ? 5 : 10 }) {
       Row({ space: 6 }) {
         SymbolGlyph($r('sys.symbol.mic')).fontSize(this.compact ? 16 : 22).fontColor(['#62E6A7'])
-        Text(this.listening ? '语音控制 · 正在聆听' : '语音控制 · 启动中…')
+        if (this.parsing) { LoadingProgress().width(16).height(16).color('#62E6A7') }
+        Text(this.parsing ? '语音控制 · 正在理解' : (this.listening ? '语音控制 · 正在聆听' : '语音控制 · 启动中…'))
           .fontSize(this.compact ? 12 : 15).fontWeight(FontWeight.Bold)
           .fontColor(this.compact ? Color.White : $r('app.color.text_primary'))
-        Blank()
+          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (!this.compact) {
         Button(this.captureBusy ? '保存中' : '截图').height(32).fontSize(12)
           .fontColor(this.compact ? Color.White : $r('app.color.text_primary'))
@@ -28,7 +33,6 @@ export struct VoiceControlPanel {
         Text(this.transcript.length > 0 ? this.transcript : '请说出指令…')
           .fontSize(this.compact ? 13 : 17).fontWeight(FontWeight.Medium)
           .fontColor(this.compact ? Color.White : $r('app.color.text_primary'))
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.width('100%').alignItems(HorizontalAlign.Start)
       if (this.plan.length > 0) {
         Column({ space: 4 }) {
@@ -36,20 +40,28 @@ export struct VoiceControlPanel {
             .fontColor(this.compact ? '#B8C8D2' : $r('app.color.text_secondary'))
           Text(this.plan).fontSize(this.compact ? 10 : 12)
             .fontColor(this.compact ? Color.White : $r('app.color.text_primary'))
-            .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.width('100%').alignItems(HorizontalAlign.Start)
       }
+      if (this.needsConfirmation) {
+        Row({ space: 8 }) {
+          Button('执行以上步骤').height(36).layoutWeight(1).fontSize(12).fontColor(Color.White)
+            .backgroundColor('#267A59').onClick(() => this.onConfirm())
+          Button('取消').height(36).layoutWeight(1).fontSize(12).fontColor(this.compact ? Color.White : $r('app.color.text_primary'))
+            .backgroundColor(this.compact ? '#44000000' : $r('app.color.input_background'))
+            .onClick(() => this.onCancel())
+        }.width('100%')
+      }
       Column({ space: 4 }) {
-        Text('执行指令').fontSize(10).fontColor(this.compact ? '#B8C8D2' : $r('app.color.text_secondary'))
+        Text('执行状态').fontSize(10).fontColor(this.compact ? '#B8C8D2' : $r('app.color.text_secondary'))
         Text(this.command.length > 0 ? this.command : '等待指令')
-          .fontSize(this.compact ? 12 : 14).fontWeight(FontWeight.Medium).fontColor('#62E6A7')
-          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontSize(this.compact ? 12 : 14).fontWeight(FontWeight.Medium)
+          .fontColor(this.compact ? '#62E6A7' : $r('app.color.accent_green_text'))
       }.width('100%').alignItems(HorizontalAlign.Start)
-      Text(this.compact ? '例：速度100前进三秒再右转；直行 / 往前走均可' :
-        '例：速度100，前进三秒，再右转\n也可说：直行 · 往前走 · 倒车 · 右拐 · 原地左转 · 拍张照 · 停下来')
+      Text(this.compact ? '支持自然表达；复杂计划核对后执行，含糊时会追问。停车随时可用。' :
+        '可以说：帮我慢慢往前开两秒，再右转一秒\n复杂计划核对后执行，缺少时长会追问；停车随时可用。')
         .fontSize(this.compact ? 9 : 11).fontColor(this.compact ? '#B8C8D2' : $r('app.color.text_secondary'))
         .width('100%')
-      Text('动作默认 2 秒（0.5–10 秒）；每组≤8步，运动≤30秒；停车取消整组')
+      Text('本地动作默认 2 秒；自然表达需明确时长。每步 0.5–10 秒，每组≤8步/30秒；确认限时15秒')
         .fontSize(this.compact ? 9 : 10).fontColor(this.compact ? '#B8C8D2' : $r('app.color.text_secondary'))
         .width('100%').maxLines(2)
     }

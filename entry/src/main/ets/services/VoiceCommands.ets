@@ -67,6 +67,38 @@ export class VoiceCommands {
     return /^(?:(?:请你|请|小车)[\s，,]*)*(?:然后|接着|之后|随后|再)/.test(text.trim());
   }
 
+  /** Validate untrusted model output using the same grammar and execution limits. */
+  static semanticPlan(commands: VoiceCommand[]): VoicePlan {
+    if (!Array.isArray(commands) || commands.length < 1 || commands.length > VoiceCommands.MAX_STEPS) {
+      return VoiceCommands.invalid('语义计划步数无效');
+    }
+    const keys: string[] = ['w', 's', 'a', 'd', 'q', 'e', 'left', 'right'];
+    const names: string[] = ['前进', '后退', '左转', '右转', '左旋转', '右旋转', '左平移', '右平移'];
+    const phrases: string[] = [];
+    for (const command of commands) {
+      if (command === null || typeof command !== 'object' || typeof command.kind !== 'string' ||
+        typeof command.key !== 'string' || !Number.isInteger(command.value)) {
+        return VoiceCommands.invalid('语义计划参数无效');
+      }
+      for (const field of Object.keys(command)) {
+        if (!['kind', 'key', 'value', 'label'].includes(field)) {
+          return VoiceCommands.invalid('语义计划包含未知字段');
+        }
+      }
+      const value: number = command.value;
+      if (command.kind === 'move' && keys.includes(command.key) && value >= 500 && value <= 10000) {
+        phrases.push(`${names[keys.indexOf(command.key)]}${value / 1000}秒`);
+      } else if (command.kind === 'speed' && command.key === '' && value >= 0 && value <= 100) {
+        phrases.push(`速度${value}`);
+      } else if (command.kind === 'speedStep' && command.key === '' && (value === 20 || value === -20)) {
+        phrases.push(value === 20 ? '加速' : '减速');
+      } else if (['stop', 'capture', 'exit'].includes(command.kind) && command.key === '' && value === 0) {
+        phrases.push(command.kind === 'stop' ? '停车' : (command.kind === 'capture' ? '截图' : '退出语音'));
+      } else { return VoiceCommands.invalid('语义计划包含不支持的动作或参数'); }
+    }
+    return VoiceCommands.parsePlan(phrases.join('，'));
+  }
+
   static parsePlan(text: string): VoicePlan {
     let remaining = text.replace(/\s/g, '').replace(/[，。！？、,!?；;]/g, '|').replace(/\.(?![0-9])/g, '|');
     if (remaining.length > 240) { return VoiceCommands.invalid('指令过长，请分组说'); }

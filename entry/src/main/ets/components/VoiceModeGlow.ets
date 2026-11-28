@@ -9,7 +9,9 @@ export struct VoiceModeGlow {
 
   build() {
     Stack() {}
-      .width('100%').height('100%').borderRadius(24)
+      // matchParent lets ignoreLayoutSafeArea enlarge the surface as well as
+      // move it; percentage sizing only moved it and left an uncovered edge.
+      .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent).borderRadius(24)
       .visualEffect(new hdsEffect.HdsEffectBuilder().shaderEffect({
         effectType: hdsEffect.EffectType.DUAL_EDGE_FLOW_LIGHT,
         animation: { duration: 4000, iterations: -1, autoPlay: true },

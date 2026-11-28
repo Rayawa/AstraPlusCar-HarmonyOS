@@ -10,7 +10,7 @@ import { LandscapeControlPad } from '../components/LandscapeControlPad';
 import { RadarWarningHud } from '../components/RadarWarningHud';
 import { RadarPresentation, RadarReadings } from '../services/RadarPresentation';
 import { CaptureGallery } from '../components/CaptureGallery';
-import { PhoneApi, PhoneStatus, PhoneSession, PhoneResult } from '../services/PhoneApi';
+import { PhoneApi, PhoneStatus, PhoneSession, PhoneResult, PhoneVoicePlan } from '../services/PhoneApi';
 import { LocalNetworkRoute } from '../services/LocalNetworkRoute';
 import { Haptics } from '../services/Haptics';
 import { RadarHaptics } from '../services/RadarHaptics';
@@ -34,6 +34,10 @@ struct Index {
   private voiceQueueRunning: boolean = false;
   private voiceQueueCommands: VoiceCommand[] = [];
   private voiceQueueIndex: number = 0;
+  private voiceParseGeneration: number = 0;
+  private voicePendingCommands: VoiceCommand[] = [];
+  private voiceClarification: string = '';
+  private voiceConfirmationTimer: number = -1;
   private readonly networkRoute: LocalNetworkRoute = new LocalNetworkRoute();
   private readonly pageStack: NavPathStack = new NavPathStack();
   private readonly connectionScroller: Scroller = new Scroller();
@@ -112,12 +116,15 @@ struct Index {
   @State voiceTranscript: string = '';
   @State voiceCommandText: string = '';
   @State voicePlanText: string = '';
+  @State voiceParsing: boolean = false;
+  @State voiceNeedsConfirmation: boolean = false;
 
   private updateViewport(width: number, height: number): void {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) { return; }
     const landscape: boolean = width > height;
     if (landscape !== this.isLandscape) {
-      if (this.voiceMode && (this.voiceQueueRunning || this.pressedKey.length > 0)) {
+      if (this.voiceMode && (this.voiceQueueRunning || this.pressedKey.length > 0 ||
+        this.voiceParsing || this.voiceNeedsConfirmation || this.voiceClarification.length > 0)) {
         this.cancelVoiceCommand();
         ++this.controlGeneration;
         this.pressedKey = '';
@@ -290,11 +297,25 @@ struct Index {
   }
 
   private cancelVoiceCommand(): void {
+    this.cancelVoiceParsing();
     ++this.voiceCommandGeneration;
     this.voiceQueueRunning = false;
     this.voiceQueueCommands = [];
     this.voiceQueueIndex = 0;
     this.clearVoiceMotion();
+  }
+
+  private cancelVoiceParsing(): void {
+    ++this.voiceParseGeneration;
+    this.api.cancelVoiceParse();
+    this.voiceParsing = false;
+    this.voiceNeedsConfirmation = false;
+    this.voicePendingCommands = [];
+    this.voiceClarification = '';
+    if (this.voiceConfirmationTimer >= 0) {
+      clearTimeout(this.voiceConfirmationTimer);
+      this.voiceConfirmationTimer = -1;
+    }
   }
 
   private resetVoiceSpeed(): void {
@@ -370,8 +391,89 @@ struct Index {
 
   private async executeVoiceCommand(text: string): Promise<void> {
     if (!this.voiceMode || !this.voiceListening) { return; }
+    const confirmation: string = text.replace(/[\s，。！？、,!?；;]/g, '');
+    if (/^(?:确认执行|执行以上步骤|确认|执行)$/.test(confirmation)) {
+      if (!this.voiceNeedsConfirmation) { return; }
+      const commands: VoiceCommand[] = this.voicePendingCommands;
+      this.cancelVoiceParsing();
+      await this.executeVoicePlan({ commands: commands, error: '' }, '');
+      return;
+    }
+    if (/^(?:取消|不执行|取消执行|取消计划|取消任务|算了|不用了|别执行了)$/.test(confirmation) ||
+      /急停|紧急停止|紧急停车/.test(text)) {
+      Haptics.hard(); this.emergencyStop(); return;
+    }
     const plan: VoicePlan = VoiceCommands.parsePlan(text);
-    if (plan.error.length > 0) { this.voiceCommandText = `未执行：${plan.error}`; return; }
+    if (plan.error.length > 0) {
+      // Conservative local stop detection never waits for a network/model response.
+      if (/停车|停下|停止|停住|刹车|别动|不要动|别走|不要走/.test(text)) {
+        Haptics.hard(); this.emergencyStop(); return;
+      }
+      await this.resolveVoicePlan(text);
+      return;
+    }
+    this.cancelVoiceParsing();
+    await this.executeVoicePlan(plan, text);
+  }
+
+  private async resolveVoicePlan(text: string): Promise<void> {
+    const context: string = this.voiceClarification;
+    this.cancelVoiceCommand();
+    this.voicePlanText = '';
+    // Even malformed/oversized speech must stop before clearing its motion
+    // deadline; otherwise renewals could outlive the cancelled queue timer.
+    ++this.controlGeneration;
+    this.pressedKey = '';
+    this.resetVoiceSpeed();
+    const stopping: Promise<boolean> = this.stopCurrent();
+    if (!this.connected || !this.previewReady) { this.voiceCommandText = '未执行：小车或画面未就绪'; return; }
+    if (text.trim().length === 0 || text.length > 240) { this.voiceCommandText = '请分组说出简短指令'; return; }
+    const mode: number = this.voiceGeneration;
+    const current: number = this.voiceParseGeneration;
+    const requestId: string = `voice-${mode}-${current}`;
+    this.voiceParsing = true;
+    this.voiceCommandText = '正在理解，已暂停当前计划…';
+    const stopped: boolean = await stopping;
+    if (!this.voiceParseValid(mode, current)) { return; }
+    if (!stopped) { this.voiceParsing = false; this.voiceCommandText = '停车未确认，未提交语义解析'; return; }
+    try {
+      const response: PhoneVoicePlan = await this.api.parseVoice(requestId, text, context, this.speed);
+      if (!this.voiceParseValid(mode, current)) { return; }
+      if (response === null || response.ok !== true || response.requestId !== requestId ||
+        !Array.isArray(response.commands) || typeof response.question !== 'string' || response.question.length > 160) {
+        throw new Error('语义响应无效，未执行');
+      }
+      if (response.status === 'clarify' && response.commands.length === 0 && response.question.trim().length > 0) {
+        this.voiceClarification = `${context.length > 0 ? context + '；' : ''}${text}`.slice(-480);
+        this.voiceCommandText = response.question;
+        return;
+      }
+      if (response.status !== 'ready' || response.question !== '') { throw new Error('语义状态无效，未执行'); }
+      const checked: VoicePlan = VoiceCommands.semanticPlan(response.commands);
+      if (checked.error.length > 0) { throw new Error(checked.error); }
+      this.voicePendingCommands = checked.commands;
+      this.voiceNeedsConfirmation = true;
+      this.voicePlanText = checked.commands.map((step: VoiceCommand) => step.label).join(' → ');
+      this.voiceCommandText = '请核对步骤，点击“执行以上步骤”或说“确认执行”';
+      this.voiceConfirmationTimer = setTimeout(() => {
+        if (!this.voiceParseValid(mode, current)) { return; }
+        this.cancelVoiceParsing();
+        this.voicePlanText = '';
+        this.voiceCommandText = '计划已过期，请重新下达指令';
+      }, 15000);
+    } catch (error) {
+      if (this.voiceParseValid(mode, current)) { this.voiceCommandText = `未执行：${(error as Error).message}`; }
+    } finally {
+      if (current === this.voiceParseGeneration) { this.voiceParsing = false; }
+    }
+  }
+
+  private voiceParseValid(mode: number, current: number): boolean {
+    return this.voiceMode && this.voiceListening && this.connected && this.previewReady && !this.disposed &&
+      mode === this.voiceGeneration && current === this.voiceParseGeneration;
+  }
+
+  private async executeVoicePlan(plan: VoicePlan, text: string): Promise<void> {
     const command: VoiceCommand = plan.commands[0];
     if (plan.commands.length === 1 && command.kind === 'exit') { this.exitVoiceMode(); return; }
     if (plan.commands.length === 1 && command.kind === 'stop') { Haptics.hard(); this.emergencyStop(); return; }
@@ -1106,10 +1208,14 @@ struct Index {
           Scroll() {
             VoiceControlPanel({ listening: this.voiceListening, transcript: this.voiceTranscript,
               command: this.voiceCommandText, plan: this.voicePlanText, compact: true, captureBusy: this.captureBusy,
+              needsConfirmation: this.voiceNeedsConfirmation,
+              parsing: this.voiceParsing,
+              onConfirm: () => { this.executeVoiceCommand('确认执行'); },
+              onCancel: () => { Haptics.hard(); this.emergencyStop(); },
               onCapture: () => { Haptics.hard(); this.capture(); } })
           }
           .width(Math.min(440, this.pictureWidth() - 48))
-          .height(Math.max(90, Math.min(202, this.pictureHeight() - 126)))
+          .height(Math.max(0, Math.min(202, this.pictureHeight() - 126)))
           .scrollBar(BarState.Off)
           .position({ x: (this.pictureWidth() - Math.min(440, this.pictureWidth() - 48)) / 2,
             y: Math.max(58, this.pictureHeight() - 270) })
@@ -1199,12 +1305,11 @@ struct Index {
         }
         .width('100%').aspectRatio(16 / 9).backgroundColor($r('app.color.camera_background')).borderRadius(18)
         .scale({ x: this.previewPressed ? 0.985 : 1, y: this.previewPressed ? 0.985 : 1 })
+        .animation({ duration: 120, curve: Curve.EaseOut })
         .visualEffect(new hdsEffect.HdsEffectBuilder()
           .pressShadow(this.previewPressed ? hdsEffect.PressShadowType.BLEND_WHITE : hdsEffect.PressShadowType.NONE)
-          .pointLight({ sourceType: this.previewPressed ? hdsEffect.PointLightSourceType.BRIGHT :
-            hdsEffect.PointLightSourceType.NONE,
-            illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
-            options: { color: '#FFFFFF', intensity: 7, height: 100 } }).buildEffect())
+          .pointLight({ illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
+            options: { color: '#FFFFFF', intensity: this.previewPressed ? 7 : 0, height: 100 } }).buildEffect())
         .clip(true)
         .onAreaChange((oldValue: Area, newValue: Area) => {
           const width: number = Number(newValue.width);
@@ -1217,9 +1322,15 @@ struct Index {
         .onClick(() => { Haptics.hard(); this.capture(); })
         .opacity(this.homeAnimStep2).translate({ y: this.homeAnimStep2 ? 0 : 20 })
         if (this.voiceMode) {
-          VoiceControlPanel({ listening: this.voiceListening, transcript: this.voiceTranscript,
-            command: this.voiceCommandText, plan: this.voicePlanText, captureBusy: this.captureBusy,
-            onCapture: () => { Haptics.hard(); this.capture(); } })
+          Scroll() {
+            VoiceControlPanel({ listening: this.voiceListening, transcript: this.voiceTranscript,
+              command: this.voiceCommandText, plan: this.voicePlanText, captureBusy: this.captureBusy,
+              needsConfirmation: this.voiceNeedsConfirmation,
+              parsing: this.voiceParsing,
+              onConfirm: () => { this.executeVoiceCommand('确认执行'); },
+              onCancel: () => { Haptics.hard(); this.emergencyStop(); },
+              onCapture: () => { Haptics.hard(); this.capture(); } })
+          }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
         } else {
         DriveControls({ connected: this.connected, activeKey: this.activeKey, sliderSpeed: this.sliderSpeed,
           canStart: (key: string) => this.pressedKey.length === 0,
@@ -1294,7 +1405,12 @@ struct Index {
       onWillDismiss: (action: DismissSheetAction) => { Haptics.hard(); action.dismiss(); },
       onDisappear: () => { this.stopConnectionEntrance(); this.showConnection = false; }
     })
-    if (this.voiceMode) { VoiceModeGlow() }
+    if (this.voiceMode) {
+      VoiceModeGlow()
+        .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
+        .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.ALL])
+        .hitTestBehavior(HitTestMode.None)
+    }
     }
     .width('100%').height('100%')
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], this.isLandscape ?

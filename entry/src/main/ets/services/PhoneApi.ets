@@ -1,5 +1,14 @@
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { VoiceCommand } from './VoiceCommands';
+
+export interface PhoneVoicePlan {
+  ok: boolean;
+  requestId: string;
+  status: string;
+  commands: VoiceCommand[];
+  question: string;
+}
 
 export interface PhoneCamera {
   status: string;
@@ -54,6 +63,10 @@ interface ServerError {
 }
 
 interface RequestBody {
+  requestId?: string;
+  text?: string;
+  context?: string;
+  currentSpeed?: number;
   sessionId?: string;
   seq?: number;
   commandId?: string;
@@ -63,6 +76,22 @@ interface RequestBody {
 
 export class PhoneApi {
   private baseUrl: string = 'http://192.168.8.204:8080';
+  private voiceRequest: http.HttpRequest | null = null;
+  private voiceReject: ((error: Error) => void) | null = null;
+
+  cancelVoiceParse(): void {
+    const pending = this.voiceRequest;
+    const reject = this.voiceReject;
+    this.voiceRequest = null;
+    this.voiceReject = null;
+    if (reject !== null) { reject(new Error('语义解析已取消')); }
+    if (pending !== null) { pending.destroy(); }
+  }
+
+  async parseVoice(requestId: string, text: string, context: string, currentSpeed: number): Promise<PhoneVoicePlan> {
+    return await this.request<PhoneVoicePlan>('/api/v1/voice/parse', http.RequestMethod.POST,
+      { requestId: requestId, text: text, context: context, currentSpeed: currentSpeed }, true);
+  }
 
   static normalizeEndpoint(value: string): string {
     let result = value.trim();
@@ -152,22 +181,30 @@ export class PhoneApi {
     }
   }
 
-  private async request<T>(path: string, method: http.RequestMethod, body?: RequestBody): Promise<T> {
+  private async request<T>(path: string, method: http.RequestMethod, body?: RequestBody,
+    voice: boolean = false): Promise<T> {
     const task = http.createHttp();
+    let deadline: number = -1;
+    if (voice) { this.cancelVoiceParse(); this.voiceRequest = task; }
     try {
       const options: http.HttpRequestOptions = {
         method: method,
         header: { 'Content-Type': 'application/json' },
         expectDataType: http.HttpDataType.STRING,
         connectTimeout: 2000,
-        readTimeout: 2000,
+        readTimeout: voice ? 8000 : 2000,
         usingProxy: false,
         usingCache: false
       };
       if (body !== undefined) {
         options.extraData = JSON.stringify(body);
       }
-      const response = await task.request(`${this.baseUrl}${path}`, options);
+      const response: http.HttpResponse = voice ? await new Promise<http.HttpResponse>((resolve, reject) => {
+        this.voiceReject = reject;
+        deadline = setTimeout(() => { reject(new Error('语义理解超时，未执行')); task.destroy(); }, 9000);
+        task.request(`${this.baseUrl}${path}`, options).then(resolve).catch(reject);
+      }) : await task.request(`${this.baseUrl}${path}`, options);
+      if (voice && response.result.toString().length > 16384) { throw new Error('语义响应过大，未执行'); }
       const value = JSON.parse(response.result.toString()) as T;
       if (response.responseCode < 200 || response.responseCode >= 300) {
         const serverError = JSON.parse(response.result.toString()) as ServerError;
@@ -178,6 +215,8 @@ export class PhoneApi {
       const failure = error as BusinessError;
       throw new Error(failure.message ?? '网络连接失败');
     } finally {
+      if (deadline >= 0) { clearTimeout(deadline); }
+      if (voice && this.voiceRequest === task) { this.voiceRequest = null; this.voiceReject = null; }
       task.destroy();
     }
   }
