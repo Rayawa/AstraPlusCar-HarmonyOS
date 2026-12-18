@@ -27,6 +27,7 @@ function load(source, name, modules = {}, logger = console) {
 }
 const Parser = load(fs.readFileSync(path.join(root, 'services/MjpegParser.ets'), 'utf8'), 'MjpegParser');
 const PhoneApi = load(fs.readFileSync(path.join(root, 'services/PhoneApi.ets'), 'utf8'), 'PhoneApi');
+const RoomMap = load(fs.readFileSync(path.join(root, 'services/RoomMap.ets'), 'utf8'), 'RoomMap');
 assert.equal(new PhoneApi().streamUrl(15), 'http://192.168.8.204:8080/api/v1/camera/stream.mjpg?fps=15');
 assert.equal(new PhoneApi().frameUrl(), 'http://192.168.8.204:8080/api/v1/camera/frame.jpg');
 assert.equal(new PhoneApi().streamUrl(30, 12), 'http://192.168.8.204:8080/api/v1/camera/stream.mjpg?fps=30&frames=12');
@@ -91,6 +92,7 @@ const connectionPreferences = {
 };
 const Index = load(indexSource, 'Index', {
   '../services/PhoneApi': { PhoneApi },
+  '../services/RoomMap': { RoomMap },
   '../services/RadarPresentation': { RadarPresentation },
   '../services/Haptics': { Haptics },
   '../services/RadarHaptics': { RadarHaptics },
@@ -604,6 +606,106 @@ async function testCancelWhileBinding() {
   assert.equal(p.connected, false);
   assert.deepEqual(events, ['bind', 'release'], 'binding is released after a cancelled open finishes');
 }
+function testMapCalibration() {
+  for (const point of [{ x: 0, y: 0 }, { x: 5.5, y: 2.5 }, { x: -1, y: 6 }]) {
+    const image = RoomMap.toImage(point);
+    const roundTrip = RoomMap.fromImage(image.x, image.y);
+    assert.ok(Math.abs(roundTrip.x - point.x) < 1e-9);
+    assert.ok(Math.abs(roundTrip.y - point.y) < 1e-9);
+  }
+  assert.ok(RoomMap.toImage({ x: 0, y: 1 }).y < RoomMap.toImage({ x: 0, y: 0 }).y);
+  assert.equal(RoomMap.validPose({ x: 5, y: 2, yaw: 0, age_ms: 1500 }), true);
+  assert.equal(RoomMap.validPose({ x: 5, y: 2, yaw: 0, age_ms: 1501 }), false);
+  assert.equal(RoomMap.validPose({ x: NaN, y: 2, yaw: 0, age_ms: 0 }), false);
+  assert.equal(new PhoneApi().streamUrl(30, 12, 'orange_pi'),
+    'http://192.168.8.204:8080/api/v1/camera/stream.mjpg?fps=30&frames=12&source=orange_pi');
+  assert.equal(new PhoneApi().frameUrl('astra'),
+    'http://192.168.8.204:8080/api/v1/camera/frame.jpg?source=astra');
+}
+
+async function testAutonomyCancellation() {
+  const api = apiMock();
+  const p = page(api);
+  p.modelReady = true;
+  p.bootId = 'boot';
+  const pending = deferred();
+  let id = '';
+  api.startAutonomy = async (_boot, operationId) => {
+    id = operationId;
+    return await pending.promise;
+  };
+  api.stopAutonomy = async (boot, operationId) => { api.calls.push(['auto-stop', boot, operationId]); };
+  api.renewAutonomy = async () => { throw Error('late start must never renew'); };
+  const start = p.startAutonomy('patrol');
+  await delay(0);
+  assert.ok(id);
+  await p.beginAction('w', true);
+  assert.equal(api.calls.length, 0, 'manual control is blocked while an automatic start is pending');
+  await p.stopAutonomy();
+  pending.resolve({ operationId: id, kind: 'patrol', state: 'armed' });
+  await start;
+  assert.equal(p.patrolMode, false);
+  assert.equal(p.autonomyTimer, -1);
+  assert.deepEqual(api.calls, [['auto-stop', 'boot', id]]);
+}
+
+async function testDirectMapNavigationAndSpeed() {
+  const api = apiMock();
+  const p = page(api);
+  p.bootId = 'boot';
+  p.mapPageActive = true;
+  p.mapPose = { x: 5, y: 2, yaw: 0, age_ms: 0 };
+  p.mapPoseReceivedAt = Date.now();
+  api.startAutonomy = async (_boot, id, kind, _map, goal, speed) => {
+    api.calls.push(['auto-start', id, goal.x, goal.y, speed]);
+    return { operationId: id, kind, state: 'armed' };
+  };
+  api.renewAutonomy = async (_boot, id, speed) => {
+    api.calls.push(['auto-renew', id, speed]);
+    return { operationId: id, kind: 'navigation', state: 'running' };
+  };
+  api.stopAutonomy = async (_boot, id) => { api.calls.push(['auto-stop', id]); };
+  try {
+    p.changeMapSpeed(30);
+    await p.requestMapTarget({ x: 6, y: 3 });
+    await delay(0);
+    const first = p.autonomyId;
+    assert.ok(first);
+    assert.deepEqual(api.calls[0], ['auto-start', first, 6, 3, 30]);
+    assert.deepEqual(api.calls[1], ['auto-renew', first, 30]);
+    p.changeMapSpeed(0);
+    await p.renewAutonomy(first, 'boot');
+    assert.deepEqual(api.calls.at(-1), ['auto-renew', first, 0]);
+    p.changeMapSpeed(80);
+    await p.requestMapTarget({ x: 7, y: 4 });
+    const second = p.autonomyId;
+    assert.notEqual(first, second);
+    assert.deepEqual(api.calls.slice(-3), [
+      ['auto-stop', first], ['auto-start', second, 7, 4, 80], ['auto-renew', second, 80]
+    ]);
+  } finally { await p.stopAutonomy(); }
+}
+
+async function testCameraSwitchInvalidatesOldStream() {
+  const api = apiMock();
+  api.streamUrl = (...args) => new PhoneApi().streamUrl(...args);
+  const p = page(api);
+  p.dualCamera = true;
+  p.astraReady = p.orangePiReady = true;
+  const frames = [];
+  p.cameraStream.start = (url, frame) => frames.push({ url, frame });
+  p.startCamera(p.connectionGeneration);
+  await p.switchCamera();
+  assert.equal(p.cameraSource, 'orange_pi');
+  assert.equal(p.previewReady, false, 'switching must wait for a fresh frame');
+  assert.match(frames[1].url, /source=orange_pi$/);
+  frames[0].frame('stale');
+  assert.equal(p.cameraFrame, undefined);
+  frames[1].frame('fresh');
+  assert.equal(p.cameraFrame, 'fresh');
+  assert.equal(p.previewReady, true);
+}
+
 (async () => {
   testParser();
   testLandscapeMapping();
@@ -622,5 +724,9 @@ async function testCancelWhileBinding() {
   await testBackgroundCancelsLaterRecoveryAttempt();
   await testLateStatusCannotAffectNewConnection();
   await testCancelWhileBinding();
+  testMapCalibration();
+  await testAutonomyCancellation();
+  await testDirectMapNavigationAndSpeed();
+  await testCameraSwitchInvalidatesOldStream();
   console.log('MJPEG parser, landscape mapping/gesture release, radar readings/transition haptics, LAN binding, control timing and safe stream recovery: OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

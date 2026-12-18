@@ -30,6 +30,40 @@ export interface PhoneLidar {
   error?: string;
 }
 
+export interface PhoneCameras {
+  astra: PhoneCamera;
+  orange_pi: PhoneCamera;
+}
+
+export interface MapPoint {
+  x: number;
+  y: number;
+}
+
+export interface MapPose extends MapPoint {
+  yaw: number;
+  age_ms: number;
+}
+
+export interface PhoneMap {
+  mapId: string;
+  pose: MapPose | null;
+}
+
+export interface PhoneAutonomy {
+  operationId: string;
+  kind: string;
+  state: string;
+  message?: string;
+}
+
+export interface PhoneDetection {
+  eventId: string;
+  operationId: string;
+  label: string;
+  message: string;
+}
+
 export interface PhoneStatus {
   bootId: string;
   mode: string;
@@ -38,6 +72,11 @@ export interface PhoneStatus {
   controlBusy: boolean;
   camera: PhoneCamera;
   lidar: PhoneLidar;
+  cameras?: PhoneCameras;
+  modelReady?: boolean;
+  map?: PhoneMap;
+  autonomy?: PhoneAutonomy;
+  detection?: PhoneDetection;
 }
 
 export interface PhoneSession {
@@ -72,6 +111,12 @@ interface RequestBody {
   commandId?: string;
   key?: string;
   speed?: number;
+  source?: string;
+  bootId?: string;
+  operationId?: string;
+  kind?: string;
+  mapId?: string;
+  goal?: MapPoint;
 }
 
 export class PhoneApi {
@@ -121,17 +166,35 @@ export class PhoneApi {
     return true;
   }
 
-  streamUrl(fps: number = 30, frames: number = 0): string {
+  streamUrl(fps: number = 30, frames: number = 0, source: string = ''): string {
     const limit = frames > 0 ? `&frames=${frames}` : '';
-    return `${this.baseUrl}/api/v1/camera/stream.mjpg?fps=${fps}${limit}`;
+    return `${this.baseUrl}/api/v1/camera/stream.mjpg?fps=${fps}${limit}${source ? '&source=' + encodeURIComponent(source) : ''}`;
   }
 
-  frameUrl(): string {
-    return `${this.baseUrl}/api/v1/camera/frame.jpg`;
+  frameUrl(source: string = ''): string {
+    const query = source ? '?source=' + encodeURIComponent(source) : '';
+    return `${this.baseUrl}/api/v1/camera/frame.jpg${query}`;
   }
 
   async status(): Promise<PhoneStatus> {
     return await this.request<PhoneStatus>('/api/v1/status', http.RequestMethod.GET);
+  }
+
+  async startAutonomy(bootId: string, operationId: string, kind: string,
+    mapId: string, goal?: MapPoint, speed?: number): Promise<PhoneAutonomy> {
+    return await this.request<PhoneAutonomy>('/api/v1/autonomy/start', http.RequestMethod.POST,
+      { bootId: bootId, operationId: operationId, kind: kind, mapId: mapId, goal: goal, speed: speed });
+  }
+
+  async renewAutonomy(bootId: string, operationId: string, speed?: number): Promise<PhoneAutonomy> {
+    return await this.request<PhoneAutonomy>('/api/v1/autonomy/renew', http.RequestMethod.POST,
+      { bootId: bootId, operationId: operationId, speed: speed });
+  }
+
+  async stopAutonomy(bootId: string, operationId: string): Promise<void> {
+    const result = await this.request<PhoneAutonomy>('/api/v1/autonomy/stop', http.RequestMethod.POST,
+      { bootId: bootId, operationId: operationId });
+    if (result.operationId !== operationId || result.state !== 'stopped') { throw new Error('停车未确认'); }
   }
 
   async session(): Promise<PhoneSession> {
@@ -158,8 +221,8 @@ export class PhoneApi {
       { sessionId: sessionId, seq: seq, commandId: commandId, speed: speed });
   }
 
-  async capture(): Promise<PhoneCapture> {
-    return await this.request<PhoneCapture>('/api/v1/camera/captures', http.RequestMethod.POST, {});
+  async capture(source: string = ''): Promise<PhoneCapture> {
+    return await this.request<PhoneCapture>('/api/v1/camera/captures', http.RequestMethod.POST, source ? { source: source } : {});
   }
 
   async downloadCapture(captureId: string): Promise<ArrayBuffer> {

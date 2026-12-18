@@ -40,9 +40,10 @@ struct ConnectionChip {
 @Component
 export struct ConnectionIndicators {
   @Prop connected: boolean = false;
-  @Prop cameraReady: boolean = false;
+  @Prop astraReady: boolean = false;
+  @Prop orangePiReady: boolean = false;
   @Prop lidarReady: boolean = false;
-  @Prop voiceReady: boolean = false;
+  @Prop modelReady: boolean = false;
   onOpen: () => void = () => {};
 
   private branchPath(left: boolean): string {
@@ -58,9 +59,9 @@ export struct ConnectionIndicators {
   build() {
     Row({ space: 0 }) {
       Column({ space: 4 }) {
-        ConnectionChip({ label: '视频', ready: this.connected && this.cameraReady,
+        ConnectionChip({ label: 'Astra Plus', ready: this.connected && this.astraReady,
           onOpen: () => this.onOpen() })
-        ConnectionChip({ label: '雷达', ready: this.connected && this.lidarReady,
+        ConnectionChip({ label: 'Orange Pi', ready: this.connected && this.orangePiReady,
           onOpen: () => this.onOpen() })
       }.layoutWeight(1)
       Path({ width: 18, height: 44, commands: this.branchPath(true) })
@@ -73,8 +74,8 @@ export struct ConnectionIndicators {
         .fill(Color.Transparent).stroke($r('app.color.text_secondary')).strokeWidth(1.5)
         .width(18).height(44).hitTestBehavior(HitTestMode.None)
       Column({ space: 4 }) {
-        ConnectionChip({ label: '语音', ready: this.connected && this.voiceReady, onOpen: () => this.onOpen() })
-        ConnectionChip({ label: '模型', ready: false, onOpen: () => this.onOpen() })
+        ConnectionChip({ label: '雷达', ready: this.connected && this.lidarReady, onOpen: () => this.onOpen() })
+        ConnectionChip({ label: '模型', ready: this.connected && this.modelReady, onOpen: () => this.onOpen() })
       }.layoutWeight(1)
     }.width('100%').padding(4)
       .backgroundColor($r('app.color.panel_background'))
