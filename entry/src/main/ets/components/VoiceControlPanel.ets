@@ -123,7 +123,7 @@ export struct VoiceControlPanel {
       Column({ space: 3 }) {
         Text('识别到的语音').fontSize(10).fontColor(this.compact ? '#B8C8D2' : $r('app.color.text_secondary'))
         Text(this.transcript.length > 0 ? this.transcript :
-          (this.listening ? '请说出指令…' : '点击开启麦克风后直接说出前进、左转、停车等指令'))
+          (this.listening ? '请说出指令…' : '开启麦克风后可说“去门口拍照”“回家”或其他控制指令'))
           .fontSize(this.compact ? 13 : 16).fontWeight(FontWeight.Medium)
           .fontColor(this.compact ? Color.White : $r('app.color.text_primary'))
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })

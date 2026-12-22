@@ -20,6 +20,7 @@ import { CameraStream } from '../services/CameraStream';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { VoiceRecognition } from '../services/VoiceRecognition';
 import { VoiceCommands, VoiceCommand, VoicePlan } from '../services/VoiceCommands';
+import { VoicePlaces } from '../services/VoicePlaces';
 import { VoiceControlPanel } from '../components/VoiceControlPanel';
 import { VoiceModeGlow } from '../components/VoiceModeGlow';
 import { MapScreen } from '../components/MapScreen';
@@ -45,6 +46,9 @@ struct Index {
   private voicePendingCommands: VoiceCommand[] = [];
   private voiceClarification: string = '';
   private voiceConfirmationTimer: number = -1;
+  private voiceNavOperationId: string = '';
+  private voiceMapGoal: boolean = false;
+  private voiceNavigationLease: boolean = false;
   private readonly networkRoute: LocalNetworkRoute = new LocalNetworkRoute();
   private readonly pageStack: NavPathStack = new NavPathStack();
   private readonly connectionScroller: Scroller = new Scroller();
@@ -304,37 +308,45 @@ struct Index {
     Haptics.hard();
     const transition = ++this.modeGeneration;
     const previous = this.activeMode;
+    const keepVoicePlan = this.voiceQueueRunning || this.voiceNavOperationId.length > 0;
     this.activeMode = target;
     this.syncTabsIndex(target);
 
-    if (previous === 3 || this.voiceMode) { this.exitVoiceMode(false, false); }
+    if (previous === 3 || this.voiceMode) { this.exitVoiceMode(false, false, keepVoicePlan); }
     if (previous === 1 || this.mapPageActive) {
       this.mapPageActive = false;
       this.stopMapSecondary();
       this.mapSecondaryRetryAt = 0;
       ++this.mapRequestGeneration;
     }
-    ++this.controlGeneration;
-    this.pressedKey = '';
-    const manualStop = this.stopCurrent();
-    const autoStop = this.stopAutonomy();
-    await manualStop;
-    await autoStop;
+    if (!keepVoicePlan) {
+      ++this.controlGeneration;
+      this.pressedKey = '';
+      const manualStop = this.stopCurrent();
+      const autoStop = this.stopAutonomy();
+      await manualStop;
+      await autoStop;
+    }
     if (this.disposed || transition !== this.modeGeneration || this.activeMode !== target) { return; }
 
     if (target === 3) {
-      this.voiceCommandText = this.connected && this.previewReady ? '正在启动离线语音识别…' :
-        (!this.connected ? '小车未连接，连接后自动或点击开始聆听' : '等待实时视频画面就绪');
+      if (!this.voiceQueueRunning) {
+        this.voiceCommandText = this.connected && this.previewReady ? '正在启动离线语音识别…' :
+          (!this.connected ? '小车未连接，连接后自动或点击开始聆听' : '等待实时视频画面就绪');
+      }
       if (this.connected && this.previewReady) { await this.toggleVoiceMode(); }
     } else if (target === 1) {
-      this.autonomyMessage = '';
-      this.mapGoal = null;
-      this.mapPath = [];
-      this.mapSpeed = 80;
+      if (!this.voiceMapGoal && !this.voiceNavOperationId) {
+        this.autonomyMessage = '';
+        this.mapGoal = null;
+        this.mapPath = [];
+        this.mapLocalPath = [];
+        this.mapSpeed = 80;
+      }
       this.mapPageActive = true;
       ++this.mapRequestGeneration;
       this.syncMapSecondary();
-    } else if (target === 4) {
+    } else if (target === 4 && !this.voiceQueueRunning && !this.voiceNavOperationId) {
       this.autonomyMessage = this.connected ?
         (this.modelReady ? '巡检模式就绪，点击“开始巡检”启动' : '巡检模型离线') : '巡检模式预览 · 小车未连接';
     }
@@ -348,6 +360,7 @@ struct Index {
   private async requestMapTarget(goal: MapPoint): Promise<void> {
     if (!this.mapPageActive || this.autonomyBusy || this.pendingNavStop) { return; }
     if (!RoomMap.isActivityPoint(goal)) { this.invalidMapTarget(); return; }
+    this.voiceMapGoal = false;
     this.mapGoal = goal;
     if (!this.connected || !this.previewReady || !this.hasFreshMapPose()) {
       this.autonomyMessage = !this.connected ? '小车未连接' :
@@ -355,6 +368,13 @@ struct Index {
       return;
     }
     const request = ++this.mapRequestGeneration;
+    if (this.voiceQueueRunning) {
+      this.cancelVoiceCommand();
+      ++this.controlGeneration;
+      this.pressedKey = '';
+      this.resetVoiceSpeed();
+      if (!await this.stopCurrent()) { return; }
+    }
     if (this.autonomyId && !await this.stopAutonomy()) { return; }
     if (!this.mapPageActive || request !== this.mapRequestGeneration) { return; }
     await this.startAutonomy('navigation', goal);
@@ -375,6 +395,10 @@ struct Index {
 
   private async switchMapCamera(): Promise<void> {
     if (this.autonomyBusy || !this.mapPageActive) { return; }
+    if (this.voiceQueueRunning || this.voiceNavOperationId) {
+      this.showConnectionToast('请先停止当前语音任务');
+      return;
+    }
     const request = ++this.mapRequestGeneration;
     if (this.connected && (this.cameraSource === 'astra' ? !this.orangePiReady : !this.astraReady)) {
       this.showConnectionToast('目标摄像头离线');
@@ -413,8 +437,8 @@ struct Index {
 
   private async toggleVoiceListening(): Promise<void> {
     if (this.voiceMode || this.voiceListening) {
-      this.exitVoiceMode(true, false);
-      this.voiceCommandText = '麦克风已暂停，点击开启麦克风继续';
+      this.exitVoiceMode(true, false, true);
+      if (!this.voiceQueueRunning) { this.voiceCommandText = '麦克风已暂停，点击开启麦克风继续'; }
       return;
     }
     if (!this.connected || !this.previewReady) {
@@ -428,6 +452,10 @@ struct Index {
     Haptics.hard();
     if (this.patrolMode || this.autonomyKind === 'patrol') {
       await this.stopAutonomy();
+      return;
+    }
+    if (this.voiceQueueRunning || this.voiceNavOperationId) {
+      this.showConnectionToast('请先停止当前语音任务');
       return;
     }
     if (!this.connected) {
@@ -445,15 +473,16 @@ struct Index {
     return this.mapPose !== null && Date.now() - this.mapPoseReceivedAt + this.mapPose.age_ms <= 1500;
   }
 
-  private async startAutonomy(kind: string, goal?: MapPoint): Promise<void> {
+  private async startAutonomy(kind: string, goal?: MapPoint, voiceNavigation: boolean = false): Promise<void> {
     if (this.autonomyId || this.autonomyBusy || this.autonomyStopping !== null || this.pendingNavStop || this.motionFault) { return; }
     if (!this.connected || !this.previewReady) { this.showUnavailable(); return; }
     if (kind === 'patrol' && !this.modelReady) { this.showConnectionToast('巡检模型离线'); return; }
     if (kind === 'navigation' && (!this.hasFreshMapPose() || goal === undefined)) { return; }
     this.navSequence = 0;
     this.navRevision = -1;
-    this.exitVoiceMode(false);
+    if (!voiceNavigation) { this.exitVoiceMode(false); }
     const id = this.nextId();
+    if (voiceNavigation) { this.voiceNavOperationId = id; }
     const boot = this.bootId;
     const connection = this.connectionGeneration;
     this.autonomyId = id;
@@ -469,8 +498,17 @@ struct Index {
     if (!stopped) { await this.stopAutonomy(); return; }
     try {
       const result = await this.api.startAutonomy(boot, id, kind, RoomMap.id, goal,
-        kind === 'navigation' ? this.mapSpeed : undefined, this.controlEpoch);
+        kind === 'navigation' ? this.mapSpeed : undefined, this.controlEpoch, voiceNavigation ? true : undefined);
       if (this.autonomyId !== id || connection !== this.connectionGeneration) { return; }
+      if (voiceNavigation && result.voiceNavigation !== true) { throw new Error('车端语音导航版本不匹配'); }
+      if (voiceNavigation && result.operationId === id && result.kind === kind && result.state === 'arrived') {
+        this.autonomyId = '';
+        this.autonomyKind = '';
+        this.autonomyBusy = false;
+        this.navigationRunning = false;
+        this.finishVoiceNavigation(id, result);
+        return;
+      }
       const acceptedState = kind === 'navigation' ?
         (result.state === 'armed' || result.state === 'running') :
         (result.state === 'armed');
@@ -491,7 +529,7 @@ struct Index {
       this.renewAutonomy(id, boot);
     } catch (error) {
       if (this.autonomyId !== id) { return; }
-      if (kind === 'navigation') {
+      if (kind === 'navigation' && !voiceNavigation) {
         try {
           const status = await this.api.status();
           if (this.autonomyId !== id || this.pendingNavStop) { return; }
@@ -508,7 +546,7 @@ struct Index {
           return;
         }
       }
-      await this.stopAutonomy();
+      await this.stopAutonomy(voiceNavigation);
       this.autonomyMessage = '启动失败：' + PhoneApi.autonomyMessage(undefined, (error as Error).message, '导航或巡检请求失败');
       this.showConnectionToast(this.autonomyMessage);
     }
@@ -538,13 +576,19 @@ struct Index {
         this.autonomyMessage = PhoneApi.autonomyMessage(result.code, result.message,
           result.state === 'arrived' ? '已到达目的地' : (result.state === 'stopped' ? '已停止' : '导航失败'));
         this.showConnectionToast(this.autonomyMessage);
+        this.finishVoiceNavigation(id, result);
       } else {
         this.autonomyMessage = PhoneApi.autonomyMessage(result.code, result.message,
           this.patrolMode ? '巡检中' : (this.mapSpeed === 0 ? '速度为 0 · 已暂停移动' : '正在前往目的地'));
+        this.updateVoiceNavigationProgress();
       }
     } catch (error) {
       if (this.autonomyId !== id) { return; }
-      if (isNav) {
+      if (id === this.voiceNavOperationId) {
+        this.cancelVoiceCommand();
+        await this.stopAutonomy(true);
+        this.voiceCommandText = '语音导航连接中断，已停止续期';
+      } else if (isNav) {
         // Persistent navigation continues on the car across WLAN hiccups.
         this.autonomyMessage = '网络波动中 · 小车继续前往目标点';
       } else {
@@ -589,6 +633,7 @@ struct Index {
   private async stopAutonomy(force: boolean = false): Promise<boolean> {
     if (this.autonomyTimer >= 0) { clearInterval(this.autonomyTimer); this.autonomyTimer = -1; }
     const id = this.autonomyId;
+    this.voiceNavOperationId = '';
     const boot = this.bootId;
     const wasPreview = this.patrolMode && !id;
     const wasNav = this.autonomyKind === 'navigation' || this.navigationRunning;
@@ -652,7 +697,10 @@ struct Index {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) { return; }
     const landscape: boolean = width > height;
     if (landscape !== this.isLandscape) {
-      if (this.voiceMode && (this.voiceQueueRunning || this.pressedKey.length > 0 ||
+      if (this.voiceNavOperationId) {
+        this.cancelVoiceParsing();
+        if (this.voiceMode) { this.voiceRecognition.discardPending(); }
+      } else if (this.voiceMode && (this.voiceQueueRunning || this.pressedKey.length > 0 ||
         this.voiceParsing || this.voiceNeedsConfirmation || this.voiceClarification.length > 0)) {
         this.cancelVoiceCommand();
         ++this.controlGeneration;
@@ -661,7 +709,7 @@ struct Index {
         this.stopCurrent();
         this.voiceRecognition.discardPending();
         this.voiceCommandText = '画面方向已切换，已发送停车指令';
-      } else if (this.pressedKey.length > 0) {
+      } else if (this.pressedKey.length > 0 && !this.voiceQueueRunning) {
         this.endAction(this.pressedKey);
       }
     }
@@ -861,14 +909,14 @@ struct Index {
   }
 
   onPageHide(): void {
-    const keepNav = this.autonomyKind === 'navigation' || this.navigationRunning;
+    const keepNav = !this.voiceNavOperationId && (this.autonomyKind === 'navigation' || this.navigationRunning);
     this.disconnect(!keepNav);
   }
 
   onBackPress(): boolean {
     if (this.showConnection || this.galleryOpen || this.pageStack.size() > 0) { return false; }
     if (this.voiceMode || this.activeMode === 3) {
-      this.exitVoiceMode();
+      this.exitVoiceMode(true, true, true);
       return true;
     }
     if (this.patrolMode || this.activeMode === 4) {
@@ -925,52 +973,57 @@ struct Index {
     if (this.speedTimer >= 0) { clearTimeout(this.speedTimer); this.speedTimer = -1; }
   }
 
-  private exitVoiceMode(feedback: boolean = true, returnToDrive: boolean = true): void {
-    if (!this.voiceMode) {
-      if (returnToDrive && this.activeMode === 3) {
-        this.activeMode = 2;
-        this.syncTabsIndex(2);
+  private exitVoiceMode(feedback: boolean = true, returnToDrive: boolean = true,
+    preserveAcceptedPlan: boolean = false): void {
+    const keepPlan = preserveAcceptedPlan && (this.voiceQueueRunning || this.voiceNavOperationId.length > 0);
+    const wasListening = this.voiceMode;
+    if (wasListening || (!keepPlan && (this.voiceQueueRunning || this.voiceNavOperationId))) {
+      ++this.voiceGeneration;
+      if (keepPlan) {
+        // ASR is independent of an accepted task. Discard only unconfirmed speech.
+        this.cancelVoiceParsing();
+      } else {
+        this.cancelVoiceCommand();
+        if (this.voiceNavOperationId) { this.stopAutonomy(true); }
+        ++this.controlGeneration;
+        this.pressedKey = '';
+        this.resetVoiceSpeed();
+        this.stopCurrent();
       }
-      return;
+      this.voiceMode = false;
+      this.voiceListening = false;
+      if (wasListening) { this.voiceRecognition.stop(); }
     }
-    ++this.voiceGeneration;
-    this.cancelVoiceCommand();
-    this.voiceMode = false;
-    this.voiceListening = false;
-    this.voiceRecognition.stop();
-    ++this.controlGeneration;
-    this.pressedKey = '';
-    this.speedPending = false;
-    this.speedDesired = this.speed;
-    this.sliderSpeed = this.speed;
-    if (this.speedTimer >= 0) { clearTimeout(this.speedTimer); this.speedTimer = -1; }
-    this.stopCurrent();
     if (returnToDrive && this.activeMode === 3) {
       this.activeMode = 2;
       this.syncTabsIndex(2);
     }
-    if (feedback) { Haptics.hard(); }
-    if (!this.disposed) { this.message = '已退出语音模式，已发送停车指令'; }
+    if (wasListening && feedback) { Haptics.hard(); }
+    if (!this.disposed && wasListening) {
+      this.message = keepPlan ? '麦克风已关闭，已提交的语音任务继续执行' : '已退出语音模式，已发送停车指令';
+    }
   }
 
   private async toggleVoiceMode(): Promise<void> {
-    if (this.voiceMode) { this.exitVoiceMode(); return; }
+    if (this.voiceMode) { this.exitVoiceMode(true, true, true); return; }
     Haptics.hard();
     if (!this.connected || !this.previewReady) { this.showUnavailable(); return; }
     const current = ++this.voiceGeneration;
-    this.cancelVoiceCommand();
+    const keepPlan = this.voiceQueueRunning || this.voiceNavOperationId.length > 0;
     this.voiceMode = true;
     this.voiceListening = false;
     this.voiceTranscript = '';
-    this.voicePlanText = '';
-    this.voiceCommandText = '正在启动离线语音识别…';
-    ++this.controlGeneration;
-    this.pressedKey = '';
-    this.speedPending = false;
-    this.speedDesired = this.speed;
-    this.sliderSpeed = this.speed;
-    if (this.speedTimer >= 0) { clearTimeout(this.speedTimer); this.speedTimer = -1; }
-    await this.stopCurrent();
+    if (keepPlan) {
+      this.cancelVoiceParsing();
+    } else {
+      this.cancelVoiceCommand();
+      this.voicePlanText = '';
+      this.voiceCommandText = '正在启动离线语音识别…';
+      ++this.controlGeneration;
+      this.pressedKey = '';
+      this.resetVoiceSpeed();
+      await this.stopCurrent();
+    }
     if (!this.voiceMode || current !== this.voiceGeneration || this.disposed) { return; }
     try {
       await this.voiceRecognition.start(this.getUIContext().getHostContext() as common.UIAbilityContext, {
@@ -1009,7 +1062,7 @@ struct Index {
       await this.executeVoicePlan({ commands: commands, error: '' }, '');
       return;
     }
-    if (/^(?:取消|不执行|取消执行|取消计划|取消任务|算了|不用了|别执行了)$/.test(confirmation) ||
+    if (/^(?:取消|不执行|取消执行|取消计划|取消任务|取消导航|算了|不用了|别执行了)$/.test(confirmation) ||
       /急停|紧急停止|紧急停车/.test(text)) {
       Haptics.hard(); this.emergencyStop(); return;
     }
@@ -1035,6 +1088,7 @@ struct Index {
     ++this.controlGeneration;
     this.pressedKey = '';
     this.resetVoiceSpeed();
+    const autoStopping: Promise<boolean> = this.voiceNavOperationId ? this.stopAutonomy(true) : Promise.resolve(true);
     const stopping: Promise<boolean> = this.stopCurrent();
     if (!this.connected || !this.previewReady) { this.voiceCommandText = '未执行：小车或画面未就绪'; return; }
     if (text.trim().length === 0 || text.length > 240) { this.voiceCommandText = '请分组说出简短指令'; return; }
@@ -1044,8 +1098,9 @@ struct Index {
     this.voiceParsing = true;
     this.voiceCommandText = '正在理解，已暂停当前计划…';
     const stopped: boolean = await stopping;
+    const autoStopped: boolean = await autoStopping;
     if (!this.voiceParseValid(mode, current)) { return; }
-    if (!stopped) { this.voiceParsing = false; this.voiceCommandText = '停车未确认，未提交语义解析'; return; }
+    if (!stopped || !autoStopped) { this.voiceParsing = false; this.voiceCommandText = '停车未确认，未提交语义解析'; return; }
     try {
       const response: PhoneVoicePlan = await this.api.parseVoice(requestId, text, context, this.speed);
       if (!this.voiceParseValid(mode, current)) { return; }
@@ -1085,7 +1140,7 @@ struct Index {
 
   private async executeVoicePlan(plan: VoicePlan, text: string): Promise<void> {
     const command: VoiceCommand = plan.commands[0];
-    if (plan.commands.length === 1 && command.kind === 'exit') { this.exitVoiceMode(); return; }
+    if (plan.commands.length === 1 && command.kind === 'exit') { this.exitVoiceMode(true, true, true); return; }
     if (plan.commands.length === 1 && command.kind === 'stop') { Haptics.hard(); this.emergencyStop(); return; }
     if (!this.connected || !this.previewReady) { this.voiceCommandText = '未执行：小车或画面未就绪'; return; }
     const mode = this.voiceGeneration;
@@ -1100,13 +1155,24 @@ struct Index {
       return;
     }
     // A single speed/capture request may supplement an active motion without removing its deadline.
-    if (plan.commands.length === 1 && this.voiceMotionTimer >= 0 &&
+    if (plan.commands.length === 1 && this.voiceNavOperationId &&
+      (command.kind === 'speed' || command.kind === 'speedStep')) {
+      this.changeMapSpeed(command.kind === 'speed' ? command.value : this.mapSpeed + command.value);
+      this.voiceCommandText = `导航速度 ${this.mapSpeed}`;
+      return;
+    }
+    if (plan.commands.length === 1 && (this.voiceMotionTimer >= 0 || this.voiceNavOperationId.length > 0) &&
       (command.kind === 'capture' || command.kind === 'speed' || command.kind === 'speedStep')) {
       await this.performVoiceOperation(command, mode, this.voiceCommandGeneration, '');
       return;
     }
     this.cancelVoiceCommand();
     const current = this.voiceCommandGeneration;
+    if (this.voiceNavOperationId && !await this.stopAutonomy(true)) {
+      this.voiceCommandText = '停车未确认，未执行新指令';
+      return;
+    }
+    if (!this.voicePlanValid(mode, current)) { return; }
     this.voiceQueueRunning = true;
     this.voiceQueueCommands = plan.commands;
     this.voicePlanText = plan.commands.map((step: VoiceCommand) => step.label).join(' → ');
@@ -1120,8 +1186,8 @@ struct Index {
   }
 
   private voicePlanValid(mode: number, current: number): boolean {
-    return this.voiceMode && this.voiceListening && this.connected && this.previewReady && !this.disposed &&
-      mode === this.voiceGeneration && current === this.voiceCommandGeneration;
+    return this.connected && this.previewReady && !this.disposed && current === this.voiceCommandGeneration &&
+      (this.voiceQueueRunning || (this.voiceMode && this.voiceListening && mode === this.voiceGeneration));
   }
 
   private failVoicePlan(reason: string, mode: number, current: number): void {
@@ -1145,9 +1211,13 @@ struct Index {
     this.voiceQueueIndex = index;
     const progress = commands.length > 1 ? `${index + 1}/${commands.length} · ` : '';
     if (command.kind === 'exit') { this.exitVoiceMode(); return; }
+    if (command.kind === 'navigate') {
+      await this.runVoiceNavigation(command, mode, current, index);
+      return;
+    }
     if (command.kind === 'move') {
       this.voiceCommandText = `${progress}执行中：${command.label}`;
-      await this.beginAction(command.key, true);
+      await this.beginAction(command.key, true, true);
       if (!this.voicePlanValid(mode, current)) { return; }
       if (this.activeKey !== command.key) { this.failVoicePlan(this.message, mode, current); return; }
       Haptics.soft();
@@ -1162,6 +1232,48 @@ struct Index {
     if (!this.voicePlanValid(mode, current)) { return; }
     if (!accepted) { this.failVoicePlan(this.voiceCommandText, mode, current); return; }
     await this.runVoiceStep(commands, index + 1, mode, current);
+  }
+
+  private async runVoiceNavigation(command: VoiceCommand, mode: number, current: number, index: number): Promise<void> {
+    const place = VoicePlaces.find(command.key);
+    if (place === undefined || VoicePlaces.mapId !== RoomMap.id || !RoomMap.isActivityPoint(VoicePlaces.point(place))) {
+      this.failVoicePlan('导航地点与当前地图不匹配', mode, current);
+      return;
+    }
+    if (!this.voiceNavigationLease || !this.hasFreshMapPose()) {
+      this.failVoicePlan(this.voiceNavigationLease ? '等待地图定位' : '车端语音导航未就绪', mode, current);
+      return;
+    }
+    this.voiceMapGoal = true;
+    this.mapGoal = VoicePlaces.point(place);
+    this.mapSpeed = this.speed;
+    this.voiceCommandText = `正在${command.label}`;
+    await this.startAutonomy('navigation', this.mapGoal, true);
+    if (this.voicePlanValid(mode, current) && this.voiceQueueRunning && this.voiceQueueIndex === index &&
+      this.voiceNavOperationId.length === 0) {
+      this.failVoicePlan(this.autonomyMessage || '导航启动失败', mode, current);
+    }
+  }
+
+  private updateVoiceNavigationProgress(): void {
+    if (this.voiceNavOperationId && this.voiceQueueRunning) {
+      this.voiceCommandText = `${this.voiceQueueCommands[this.voiceQueueIndex].label} · ${this.autonomyMessage}`;
+    }
+  }
+
+  private finishVoiceNavigation(id: string, result: PhoneAutonomy): void {
+    if (id !== this.voiceNavOperationId) { return; }
+    this.voiceNavOperationId = '';
+    const mode = this.voiceGeneration;
+    const current = this.voiceCommandGeneration;
+    if (!this.voiceQueueRunning || !this.voicePlanValid(mode, current)) { return; }
+    if (result.state !== 'arrived') {
+      this.failVoicePlan(PhoneApi.autonomyMessage(result.code, result.message, '导航已停止'), mode, current);
+      return;
+    }
+    const index = this.voiceQueueIndex;
+    this.voiceCommandText = `已完成：${this.voiceQueueCommands[index].label} · 已到达`;
+    this.runVoiceStep(this.voiceQueueCommands, index + 1, mode, current);
   }
 
   private async finishVoiceMotion(commands: VoiceCommand[], index: number, mode: number, current: number): Promise<void> {
@@ -1356,6 +1468,7 @@ struct Index {
       status.camera.status;
     this.syncMapSecondary();
     this.modelReady = status.modelReady === true;
+    this.voiceNavigationLease = status.voiceNavigationLease === true;
     this.motionFault = status.motionFault === true;
     this.mapSafetyWarning = this.motionFault ? '底盘保护锁定' :
       (status.power?.state === 'critical' ? '电量过低' :
@@ -1382,7 +1495,8 @@ struct Index {
     if (this.pendingNavStop && this.pendingStopEndpoint === PhoneApi.normalizeEndpoint(this.endpoint)) {
       if (this.autonomyStopping === null && this.connected) { this.stopAutonomy(true); }
       this.autonomyMessage = '停车待确认 · 正在向车端发送指令';
-    } else if (auto !== undefined && auto.kind === 'navigation') {
+    } else if (auto !== undefined && auto.kind === 'navigation' &&
+      (auto.voiceNavigation !== true || auto.operationId === this.voiceNavOperationId)) {
       const autoActive = auto.state === 'running' || auto.state === 'armed';
       if (autoActive) {
         const reattaching = this.autonomyId !== auto.operationId || this.autonomyTimer < 0;
@@ -1398,6 +1512,7 @@ struct Index {
         if (!this.applyNavigationSnapshot(auto)) { return; }
         this.autonomyMessage = PhoneApi.autonomyMessage(auto.code, auto.message,
           this.mapSpeed === 0 ? '速度为 0 · 已暂停移动' : '正在前往目的地');
+        this.updateVoiceNavigationProgress();
         if (reattaching && this.connected) {
           if (this.autonomyTimer >= 0) { clearInterval(this.autonomyTimer); }
           const activeId = auto.operationId;
@@ -1406,6 +1521,7 @@ struct Index {
         }
       } else if (!autoActive &&
         (this.navigationRunning || (this.autonomyKind === 'navigation' && this.autonomyId === auto.operationId))) {
+        if (auto.voiceNavigation === true && !this.applyNavigationSnapshot(auto)) { return; }
         if (this.autonomyTimer >= 0) { clearInterval(this.autonomyTimer); this.autonomyTimer = -1; }
         this.autonomyId = '';
         this.autonomyKind = '';
@@ -1416,6 +1532,7 @@ struct Index {
         this.autonomyMessage = PhoneApi.autonomyMessage(auto.code, auto.message,
           auto.state === 'arrived' ? '已到达目的地' : (auto.state === 'stopped' ? '已停止' : '导航失败'));
         this.showConnectionToast(this.autonomyMessage);
+        this.finishVoiceNavigation(auto.operationId, auto);
       }
     }
     if (!this.pendingNavStop && this.autonomyKind === 'navigation' && auto === undefined && !status.controlBusy && !this.autonomyBusy) {
@@ -1426,6 +1543,11 @@ struct Index {
       this.mapPath = [];
       this.mapLocalPath = [];
       this.autonomyMessage = '车端当前无导航任务';
+      if (this.voiceNavOperationId) {
+        this.voiceNavOperationId = '';
+        this.cancelVoiceCommand();
+        this.voiceCommandText = '车端当前无导航任务，后续指令已取消';
+      }
     }
     if (this.patrolMode && status.detection && status.detection.operationId === this.autonomyId &&
       status.detection.eventId !== this.lastDetectionId) {
@@ -1552,7 +1674,7 @@ struct Index {
 
   private connectionLost(text: string): void {
     // Persistent navigation continues on the vehicle across WLAN drops.
-    const keepNav = this.autonomyKind === 'navigation' || this.navigationRunning || this.pendingNavStop;
+    const keepNav = !this.voiceNavOperationId && (this.autonomyKind === 'navigation' || this.navigationRunning || this.pendingNavStop);
     // Start recovery only after live video, then allow bounded retries while
     // the server restarts. While navigation is active, retry indefinitely.
     const recovering = this.connectionNotice === '自动重连' && this.reconnectAttempt > 0;
@@ -1614,7 +1736,11 @@ struct Index {
     return session.sessionId;
   }
 
-  private async beginAction(key: string, held: boolean): Promise<void> {
+  private async beginAction(key: string, held: boolean, fromVoice: boolean = false): Promise<void> {
+    if (!fromVoice && this.voiceQueueRunning) {
+      this.showConnectionToast('请先停止当前语音任务');
+      return;
+    }
     if (this.autonomyId || this.autonomyBusy || this.patrolMode || this.pendingNavStop || this.motionFault) { return; }
     if (!this.connected || !this.previewReady) { this.showUnavailable(); return; }
     if (held && this.pressedKey.length > 0) { return; }
@@ -1622,7 +1748,7 @@ struct Index {
     this.pressedKey = held ? key : '';
     const stopped = await this.stopCurrent();
     if (!this.connected || current !== this.controlGeneration) { return; }
-    if (this.voiceMode && !stopped) { this.pressedKey = ''; return; }
+    if ((this.voiceMode || fromVoice) && !stopped) { this.pressedKey = ''; return; }
     try {
       const session = await this.ensureSession(current);
       if (!this.connected || current !== this.controlGeneration) {
@@ -1682,7 +1808,7 @@ struct Index {
   }
 
   private endAction(key: string): void {
-    if (this.pressedKey !== key) { return; }
+    if (this.voiceQueueRunning || this.pressedKey !== key) { return; }
     this.pressedKey = '';
     ++this.controlGeneration;
     this.stopCurrent();
@@ -1691,9 +1817,9 @@ struct Index {
 
   private emergencyStop(): void {
     this.stopAutonomy(true);
-    if (this.voiceMode) {
+    if (this.voiceMode || this.voiceQueueRunning) {
       this.cancelVoiceCommand();
-      this.voiceRecognition.discardPending();
+      if (this.voiceMode) { this.voiceRecognition.discardPending(); }
       this.speedPending = false;
       this.speedDesired = this.speed;
       this.sliderSpeed = this.speed;

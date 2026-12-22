@@ -1,3 +1,5 @@
+import { VoicePlace, VoicePlaces } from './VoicePlaces';
+
 export interface VoiceCommand {
   kind: string;
   label: string;
@@ -92,6 +94,10 @@ export class VoiceCommands {
         phrases.push(`速度${value}`);
       } else if (command.kind === 'speedStep' && command.key === '' && (value === 20 || value === -20)) {
         phrases.push(value === 20 ? '加速' : '减速');
+      } else if (command.kind === 'navigate' && value === 0) {
+        const place = VoicePlaces.find(command.key);
+        if (place === undefined) { return VoiceCommands.invalid('未知导航地点'); }
+        phrases.push(`前往${place.name}`);
       } else if (['stop', 'capture', 'exit'].includes(command.kind) && command.key === '' && value === 0) {
         phrases.push(command.kind === 'stop' ? '停车' : (command.kind === 'capture' ? '截图' : '退出语音'));
       } else { return VoiceCommands.invalid('语义计划包含不支持的动作或参数'); }
@@ -129,7 +135,7 @@ export class VoiceCommands {
     if (emergency !== undefined) { return { commands: [emergency], error: '' }; }
     let stopped: boolean = false;
     for (let i = 0; i < commands.length; i++) {
-      if (stopped && (commands[i].kind === 'move' || commands[i].kind === 'speed' || commands[i].kind === 'speedStep')) {
+      if (stopped && (commands[i].kind === 'move' || commands[i].kind === 'speed' || commands[i].kind === 'speedStep' || commands[i].kind === 'navigate')) {
         return VoiceCommands.invalid('停车后的运动或调速请重新下达指令');
       }
       if (commands[i].kind === 'stop') { stopped = true; }
@@ -144,7 +150,7 @@ export class VoiceCommands {
 
   private static trimPrefix(text: string): string {
     let result = text;
-    const prefix = /^(?:\|+|然后再|接着再|之后再|随后再|然后|接着|之后|随后|再|先|后(?!退)|并且|并|和|请你|请|麻烦你|麻烦|帮我|给我|让小车|让车|小车|车子)/;
+    const prefix = /^(?:\|+|然后再|接着再|之后再|随后再|然后|接着|之后|随后|再|先|后(?!退)|并且|并|和|请你|请|麻烦你|麻烦|帮我|给我|让小车|让车|把小车|把车|小车|车子)/;
     while (prefix.test(result)) { result = result.replace(prefix, ''); }
     return result;
   }
@@ -160,6 +166,8 @@ export class VoiceCommands {
         remaining: text.substring(speedMatch[0].length),
         error: Number.isInteger(value) && value >= 0 && value <= 100 ? '' : '速度必须是 0–100 的整数，整组未执行' };
     }
+    const navigation = VoiceCommands.navigationToken(text);
+    if (navigation !== null) { return navigation; }
     for (const alias of VoiceCommands.aliases) {
       for (const word of alias.words) {
         if (!text.startsWith(word)) { continue; }
@@ -182,6 +190,27 @@ export class VoiceCommands {
       }
     }
     return null;
+  }
+
+  private static navigationToken(text: string): VoiceToken | null {
+    const destination = text.replace(/^(?:导航到|导航至|导航去|前往|去往|开到|开去|开往|移动到|移动至|驶向|驶往|走到|走去|来到|开回|回到|返回|去|到)/, '');
+    let match: VoicePlace | undefined;
+    let name = '';
+    for (const place of VoicePlaces.places) {
+      for (const alias of [place.name, ...place.aliases]) {
+        if (destination.startsWith(alias) && alias.length > name.length) {
+          match = place;
+          name = alias;
+        }
+      }
+    }
+    if (match === undefined) { return null; }
+    const remaining = destination.substring(name.length).replace(/^(?:那边|那里|那个位置|的位置|附近|旁边|去)(?:去)?/, '');
+    // A bare place name is an intentional shorthand in voice mode. A phrase
+    // with extra text must still be fully consumed by the command grammar.
+    if (remaining.length > 0 && !/^(?:\||吧|好吗|一下|然后|接着|再|之后|随后|拍照|拍一张|拍张|截图|停车|停下)/.test(remaining)) { return null; }
+    return { command: { kind: 'navigate', label: match.id === 'home' ? '回家' : `前往${match.name}`, key: match.id, value: 0 },
+      remaining: remaining, error: '' };
   }
 
   private static number(text: string): number {

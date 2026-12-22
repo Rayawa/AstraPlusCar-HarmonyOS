@@ -34,7 +34,8 @@ export class VoiceRecognition {
       extraParams: { locate: 'CN', recognizerMode: 'long',
         sysGeneralLexicon: ['前进', '直行', '往前走', '倒车', '后退', '左转', '右转', '左拐', '右拐',
           '原地左转', '原地右转', '左旋转', '右旋转', '左平移', '右平移', '停车', '停下来', '急停',
-          '截图', '拍张照', '加速', '减速', '设置速度', '然后', '接着', '退出语音'] } });
+          '截图', '拍张照', '加速', '减速', '设置速度', '然后', '接着', '退出语音',
+          '导航', '前往', '玻璃房', '窗边工位', '空地', '门口', '角落', '回家', '靠窗工位', '开阔地'] } });
     if (current !== this.generation) { engine.shutdown(); return; }
     this.engine = engine;
     this.callbacks = callbacks;

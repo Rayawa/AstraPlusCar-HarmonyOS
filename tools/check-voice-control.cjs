@@ -44,7 +44,10 @@ function load(file, name, modules = {}, globals = {}) {
   vm.runInNewContext(output + `\nexports.TestClass = ${name};`, context);
   return context.exports.TestClass;
 }
-const Commands = load('services/VoiceCommands.ets', 'VoiceCommands');
+const catalog = JSON.parse(fs.readFileSync(path.join(root, 'services/voice_places.json'), 'utf8'));
+const Places = load('services/VoicePlaces.ets', 'VoicePlaces', { './voice_places.json': { default: catalog } });
+const RoomMap = load('services/RoomMap.ets', 'RoomMap', { './room_activity.json': { default: JSON.parse(fs.readFileSync(path.join(root, 'services/room_activity.json'), 'utf8')) } });
+const Commands = load('services/VoiceCommands.ets', 'VoiceCommands', { './VoicePlaces': { VoicePlaces: Places } });
 function testParser() {
   const mapping = { 前进: 'w', 向前: 'w', 后退: 's', 向后: 's', 左转: 'a', 右转: 'd',
     左旋转: 'q', 右旋转: 'e', 左平移: 'left', 右平移: 'right' };
@@ -62,6 +65,18 @@ function testParser() {
     '前进11秒', '前进0.1秒', '速度101', '前进很久', '这张截图不错']) {
     assert.equal(Commands.parse(text), null, `ambiguous or invalid text must not execute: ${text}`);
   }
+  for (const place of catalog.places) {
+    assert.equal(Commands.parse(`前往${place.name}`).key, place.id);
+    assert.ok(RoomMap.isActivityPoint(place), `${place.name} inside the activity polygon`);
+  }
+  assert.equal(Commands.parse('请开到靠窗工位那里').key, 'window_desk');
+  assert.equal(Commands.parse('回家').key, 'home');
+  assert.equal(Commands.parse('把小车开回平时停车的地方').key, 'home');
+  assert.equal(Commands.parse('移动到空地的位置').key, 'open_area');
+  assert.equal(Commands.parse('去玻璃房门口'), null);
+  assert.equal(Commands.parsePlan('去门口拍照再回家').commands.length, 3);
+  assert.equal(Commands.parsePlan('别去空地').commands.length, 0);
+  assert.equal(Commands.semanticPlan([{kind: 'navigate', key: 'invalid', value: 0}]).commands.length, 0);
   assert.equal(Commands.parse('停下！').kind, 'stop');
   assert.equal(Commands.parse('退出语音模式').kind, 'exit');
   assert.equal(Commands.parse('拍照').kind, 'capture');
@@ -186,6 +201,8 @@ function page() {
   const Index = load('pages/Index.ets', 'Index', {
     '../services/PhoneApi': { PhoneApi: load('services/PhoneApi.ets', 'PhoneApi') },
     '../services/VoiceCommands': { VoiceCommands: Commands },
+    '../services/VoicePlaces': { VoicePlaces: Places },
+    '../services/RoomMap': { RoomMap },
     '../services/Haptics': { Haptics: { soft: () => vibrations.push('soft'), hard: () => vibrations.push('hard') } }
   }, timers);
   const p = new Index();
@@ -208,6 +225,163 @@ function page() {
   p.keepPreviewAwake = async () => {};
   return { p, timers, calls, vibrations };
 }
+async function testNamedNavigation() {
+  const { p, calls } = page();
+  p.mapPose = { x: 6, y: 2, yaw: 0, age_ms: 0 };
+  p.mapPoseReceivedAt = Date.now();
+  p.voiceNavigationLease = true;
+  let result;
+  p.api.startAutonomy = async (_boot, id, kind, mapId, goal, speed, _epoch, voiceNavigation) => {
+    calls.push(['navigation', goal.x, goal.y, voiceNavigation]);
+    assert.equal(mapId, Places.mapId);
+    return result = { operationId: id, kind, state: 'running', goal, voiceNavigation, targetSpeed: speed };
+  };
+  p.api.renewAutonomy = async () => result;
+  p.capture = async () => { calls.push(['capture']); return true; };
+  await p.executeVoiceCommand('去门口拍照再回家');
+  await tick();
+  assert.ok(p.voiceMode && p.voiceListening);
+  assert.deepEqual(calls.find(call => call[0] === 'navigation'), ['navigation', 8.2, 2, true]);
+  assert.equal(calls.filter(call => call[0] === 'capture').length, 0);
+  result = { ...result, state: 'arrived' };
+  await p.renewAutonomy(p.autonomyId, p.bootId);
+  await tick();
+  assert.equal(calls.filter(call => call[0] === 'capture').length, 1);
+  assert.deepEqual(calls.filter(call => call[0] === 'navigation').at(-1), ['navigation', 3.72, 0.72, true]);
+  await p.executeVoiceCommand('取消导航');
+  await tick();
+  assert.equal(p.voiceNavOperationId, '');
+  assert.equal(p.voiceQueueRunning, false);
+}
+async function testVoiceForegroundContinuation() {
+  const { p, calls, timers } = page();
+  p.activeMode = 3;
+  p.voiceRecognition.start = async (_context, callbacks) => callbacks.onListening();
+  p.getUIContext = () => ({ getHostContext: () => ({}) });
+  await p.executeVoiceCommand('直行三秒再右拐');
+  const current = p.commandId;
+  await p.toggleVoiceListening();
+  assert.equal(p.voiceListening, false);
+  assert.equal(p.activeKey, 'w');
+  assert.equal(p.commandId, current);
+  assert.equal(p.voiceQueueRunning, true);
+  await p.selectMode(2);
+  assert.equal(p.activeKey, 'w');
+  assert.equal(p.commandId, current);
+  // Unrelated touch gestures cannot take over the accepted voice command.
+  await p.beginAction('w', true);
+  p.endAction('w');
+  assert.equal(p.commandId, current);
+  assert.equal(calls.filter(call => call[0] === 'stop').length, 0);
+  await p.selectMode(3);
+  assert.equal(p.voiceListening, true);
+  assert.equal(p.commandId, current);
+  assert.equal(p.onBackPress(), true);
+  assert.equal(p.activeMode, 2);
+  timers.advance(3000); await tick();
+  assert.equal(p.activeKey, 'd', 'accepted later steps continue after leaving voice mode');
+  p.emergencyStop(); await tick();
+  assert.equal(p.voiceQueueRunning, false);
+  assert.equal(p.activeKey, '');
+  assert.equal(p.voiceMotionTimer, -1);
+}
+
+async function testVoiceMapHandoff() {
+  const { p, calls } = page();
+  p.activeMode = 3;
+  p.mapPose = { x: 6, y: 2, yaw: 0, age_ms: 0 };
+  p.mapPoseReceivedAt = Date.now();
+  p.voiceNavigationLease = true;
+  p.voiceRecognition.start = async (_context, callbacks) => callbacks.onListening();
+  p.getUIContext = () => ({ getHostContext: () => ({}) });
+  let result;
+  p.api.startAutonomy = async (_boot, id, kind, _mapId, goal, speed, _epoch, voiceNavigation) => {
+    calls.push(['navigation', id, goal.x, goal.y]);
+    return result = { operationId: id, kind, state: 'running', goal, path: [p.mapPose, goal], voiceNavigation, targetSpeed: speed };
+  };
+  p.api.renewAutonomy = async (_boot, id, speed) => {
+    calls.push(['renew', id, speed]);
+    return result;
+  };
+  p.api.stopAutonomy = async (_boot, id, force) => {
+    calls.push(['auto-stop', id, force]);
+    return { operationId: id, state: 'stopped', controlEpoch: p.controlEpoch + 1 };
+  };
+  p.capture = async () => { calls.push(['capture']); return true; };
+  await p.executeVoiceCommand('去门口拍照再回家');
+  await tick();
+  const id = p.autonomyId;
+  const timer = p.autonomyTimer;
+  await p.toggleVoiceListening();
+  await p.selectMode(1);
+  assert.equal(p.voiceListening, false);
+  assert.equal(p.autonomyId, id);
+  assert.equal(p.autonomyTimer, timer);
+  assert.equal(p.mapGoal.x, 8.2);
+  assert.equal(p.mapGoal.y, 2);
+  assert.equal(p.mapPath.length, 2);
+  assert.equal(p.mapSpeed, 40);
+  await p.selectMode(0);
+  await p.selectMode(1);
+  assert.equal(p.mapGoal.x, 8.2);
+  p.changeMapSpeed(33);
+  await p.renewAutonomy(id, p.bootId);
+  assert.deepEqual(calls.at(-1), ['renew', id, 33]);
+  assert.equal(calls.filter(c => c[0] === 'auto-stop').length, 0);
+  result = { ...result, state: 'arrived' };
+  await p.renewAutonomy(id, p.bootId);
+  await tick();
+  assert.equal(calls.filter(c => c[0] === 'capture').length, 1);
+  assert.equal(p.mapGoal.x, 3.72);
+  assert.equal(p.mapGoal.y, 0.72);
+  const second = p.autonomyId;
+  assert.notEqual(second, id);
+  await p.selectMode(3);
+  assert.equal(p.voiceListening, true);
+  assert.equal(p.autonomyId, second);
+  await p.selectMode(1);
+  p.stopMap(); await tick();
+  assert.equal(p.voiceQueueRunning, false);
+  assert.equal(p.autonomyId, '');
+  assert.deepEqual(calls.filter(c => c[0] === 'auto-stop').at(-1), ['auto-stop', second, true]);
+}
+
+async function testVoiceGoalAfterArrivalAndBackgroundStop() {
+  const { p, calls } = page();
+  p.activeMode = 3;
+  p.mapPose = { x: 6, y: 2, yaw: 0, age_ms: 0 };
+  p.mapPoseReceivedAt = Date.now();
+  p.voiceNavigationLease = true;
+  let result;
+  p.api.startAutonomy = async (_boot, id, kind, _mapId, goal, speed, _epoch, voiceNavigation) => {
+    return result = { operationId: id, kind, state: 'running', goal, voiceNavigation, targetSpeed: speed };
+  };
+  p.api.renewAutonomy = async () => result;
+  p.api.stopAutonomy = async (_boot, id, force) => {
+    calls.push(['auto-stop', id, force]);
+    return { operationId: id, state: 'stopped', controlEpoch: p.controlEpoch + 1 };
+  };
+  await p.executeVoiceCommand('去门口');
+  await tick();
+  result = { ...result, state: 'arrived' };
+  await p.renewAutonomy(p.autonomyId, p.bootId);
+  assert.equal(p.voiceQueueRunning, false);
+  await p.selectMode(1);
+  assert.equal(p.mapGoal.x, 8.2, 'recently completed destination remains visible in Map mode');
+  p.voiceRecognition.start = async (_context, callbacks) => callbacks.onListening();
+  p.getUIContext = () => ({ getHostContext: () => ({}) });
+  await p.selectMode(3);
+  await p.executeVoiceCommand('回家');
+  await tick();
+  const id = p.autonomyId;
+  await p.toggleVoiceListening();
+  p.onPageHide();
+  await tick();
+  assert.equal(p.voiceQueueRunning, false);
+  assert.equal(p.autonomyId, '');
+  assert.deepEqual(calls.filter(c => c[0] === 'auto-stop').at(-1), ['auto-stop', id, true]);
+}
+
 async function testVoiceMovement() {
   const { p, calls, timers, vibrations } = page();
   await p.executeVoiceCommand('前进');
@@ -227,7 +401,7 @@ async function testVoiceMovement() {
   p.exitVoiceMode(); assert.equal(timers.count, 0);
 }
 async function testVoiceCancellation() {
-  for (const action of ['exit', 'stop', 'back', 'rotate', 'disconnect', 'background', 'connection', 'gallery']) {
+  for (const action of ['exit', 'stop', 'rotate', 'disconnect', 'background', 'connection', 'gallery']) {
     const { p, calls, timers } = page();
     const command = deferred();
     p.api.command = async () => { calls.push(['command']); return await command.promise; };
@@ -235,7 +409,6 @@ async function testVoiceCancellation() {
     assert.equal(calls.filter(call => call[0] === 'command').length, 1);
     if (action === 'exit') p.exitVoiceMode();
     if (action === 'stop') p.emergencyStop();
-    if (action === 'back') assert.equal(p.onBackPress(), true);
     if (action === 'rotate') p.updateViewport(800, 350);
     if (action === 'disconnect') p.disconnect();
     if (action === 'background') p.onPageHide();
@@ -336,11 +509,10 @@ async function testSequentialPlan() {
   p.exitVoiceMode();
 }
 async function testQueueCancellation() {
-  for (const action of ['stop', 'back', 'rotate', 'disconnect', 'background', 'new']) {
+  for (const action of ['stop', 'rotate', 'disconnect', 'background', 'new']) {
     const { p, calls, timers } = page();
     await p.executeVoiceCommand('直行三秒再右拐');
     if (action === 'stop') await p.executeVoiceCommand('停下来');
-    if (action === 'back') p.onBackPress();
     if (action === 'rotate') p.updateViewport(800, 350);
     if (action === 'disconnect') p.disconnect();
     if (action === 'background') p.onPageHide();
@@ -626,6 +798,10 @@ async function testSemanticHttpTransport() {
   testParser();
   await testRecognition();
   await testRecognitionFailures();
+  await testNamedNavigation();
+  await testVoiceForegroundContinuation();
+  await testVoiceMapHandoff();
+  await testVoiceGoalAfterArrivalAndBackgroundStop();
   await testVoiceMovement();
   await testVoiceCancellation();
   await testVoiceFailuresAndCapture();

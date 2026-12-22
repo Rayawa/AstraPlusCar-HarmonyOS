@@ -64,6 +64,7 @@ export interface PhoneAutonomy {
   kind: string;
   state: string;
   goal?: MapPoint;
+  voiceNavigation?: boolean;
   path?: MapPoint[];
   localPath?: MapPoint[];
   controlEpoch?: number;
@@ -101,6 +102,7 @@ export interface PhoneStatus {
   lidar: PhoneLidar;
   cameras?: PhoneCameras;
   modelReady?: boolean;
+  voiceNavigationLease?: boolean;
   map?: PhoneMap;
   autonomy?: PhoneAutonomy;
   detection?: PhoneDetection;
@@ -147,6 +149,7 @@ interface RequestBody {
   force?: boolean;
   controlEpoch?: number;
   stopId?: string;
+  voiceNavigation?: boolean;
 }
 
 export class PhoneApi {
@@ -239,9 +242,9 @@ export class PhoneApi {
   }
 
   async startAutonomy(bootId: string, operationId: string, kind: string,
-    mapId: string, goal?: MapPoint, speed?: number, controlEpoch?: number): Promise<PhoneAutonomy> {
+    mapId: string, goal?: MapPoint, speed?: number, controlEpoch?: number, voiceNavigation?: boolean): Promise<PhoneAutonomy> {
     return await this.request<PhoneAutonomy>('/api/v1/autonomy/start', http.RequestMethod.POST,
-      { bootId: bootId, operationId: operationId, kind: kind, mapId: mapId, goal: goal, speed: speed, controlEpoch: controlEpoch });
+      { bootId: bootId, operationId: operationId, kind: kind, mapId: mapId, goal: goal, speed: speed, controlEpoch: controlEpoch, voiceNavigation: voiceNavigation });
   }
 
   async renewAutonomy(bootId: string, operationId: string, speed?: number, controlEpoch?: number,
