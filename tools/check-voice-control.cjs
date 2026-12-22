@@ -184,6 +184,7 @@ async function testRecognitionFailures() {
 function page() {
   const timers = clock(), calls = [], vibrations = [];
   const Index = load('pages/Index.ets', 'Index', {
+    '../services/PhoneApi': { PhoneApi: load('services/PhoneApi.ets', 'PhoneApi') },
     '../services/VoiceCommands': { VoiceCommands: Commands },
     '../services/Haptics': { Haptics: { soft: () => vibrations.push('soft'), hard: () => vibrations.push('hard') } }
   }, timers);
@@ -198,6 +199,7 @@ function page() {
     session: async () => ({ sessionId: `s${++session}` }),
     command: async (sid, seq, id, key) => { calls.push(['command', key]); return { speed, accepted: true }; },
     stop: async sid => { calls.push(['stop', sid]); },
+    stopAutonomy: async () => ({ state: 'stopped', controlEpoch: p.controlEpoch + 1 }),
     speed: async (sid, seq, id, value) => { speed = value; calls.push(['speed', value]); return { speed, accepted: true }; }
   };
   p.cameraStream = { stop: () => {} };

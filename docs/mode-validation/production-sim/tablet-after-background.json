@@ -1,0 +1,287 @@
+[
+  {
+    "speed": 40,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.577056972607765,
+        "y": 2.276419283615127,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "running"
+    },
+    "detection": {
+      "eventId": "7037f21c087d457aa772615b1e94e1f9",
+      "operationId": "1797688373676-4",
+      "label": "simulated",
+      "message": "\u6a21\u62df\u5de1\u68c0\u76ee\u6807\u4e8b\u4ef6"
+    }
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.59000359772253,
+        "y": 2.289402940255052,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688373676-4",
+      "kind": "patrol",
+      "state": "stopped"
+    },
+    "detection": null
+  }
+]

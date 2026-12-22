@@ -92,7 +92,7 @@ export struct DriveControls {
     const dx: number = x - this.rowWidth / 2;
     const dy: number = y - 122;
     const radius: number = Math.sqrt(dx * dx + dy * dy);
-    if (radius <= 35) { return 'capture'; }
+    if (radius <= 35) { return ''; }
     if (radius >= 44 && radius <= 113) {
       if (Math.abs(Math.abs(dx) - Math.abs(dy)) / Math.SQRT2 <= 5) { return ''; }
       if (Math.abs(dx) > Math.abs(dy)) { return dx > 0 ? 'd' : 'a'; }
@@ -167,6 +167,18 @@ export struct DriveControls {
     }, 120);
   }
 
+  private outerLabelX(key: string): number {
+    const center: number = this.rowWidth / 2;
+    const arcOffset: number = Math.sqrt(126 * 126 - 95 * 95);
+    const leftEdge: number = 8;
+    const leftInner: number = Math.max(leftEdge + 46, center - arcOffset);
+    const leftMid: number = (leftEdge + leftInner) / 2;
+    if (key === 'e' || key === 'right') {
+      return Math.min(this.rowWidth - 54, this.rowWidth - leftMid - 23);
+    }
+    return Math.max(10, leftMid - 23);
+  }
+
   @Builder
   private OuterKey(label: string, key: string, y: number) {
     Stack({ alignContent: Alignment.TopStart }) {
@@ -180,11 +192,11 @@ export struct DriveControls {
         .fill(Color.Transparent)
         .stroke(this.touchingKey === key ? '#D7FFD8' : $r('app.color.control_border')).strokeWidth(1.5)
         .width('100%').height(244).hitTestBehavior(HitTestMode.None)
-      Text(label).width(48).height(24).textAlign(TextAlign.Center)
+      Text(label).width(46).height(22).textAlign(TextAlign.Center)
         .fontSize(10).fontWeight(FontWeight.Bold).maxLines(1)
         .fontColor(this.touchingKey === key || this.activeKey === key ?
           $r('app.color.white') : $r('app.color.text_control'))
-        .position({ x: key === 'e' || key === 'right' ? this.rowWidth - 76 : 12, y: y })
+        .position({ x: this.outerLabelX(key), y: y })
         .hitTestBehavior(HitTestMode.None)
     }.width('100%').height(244).hitTestBehavior(HitTestMode.None)
       .scale({ x: this.touchingKey === key ? 0.96 : 1, y: this.touchingKey === key ? 0.96 : 1 })
@@ -193,7 +205,7 @@ export struct DriveControls {
 
   @Builder
   private Direction(label: string, key: string, x: number, y: number) {
-    Text(label).width(58).height(26).textAlign(TextAlign.Center)
+    Text(label).width(58).height(24).textAlign(TextAlign.Center)
       .fontSize(12).fontWeight(FontWeight.Bold)
       .fontColor(this.touchingKey === key || this.activeKey === key ?
         $r('app.color.white') : $r('app.color.text_control'))
@@ -205,10 +217,10 @@ export struct DriveControls {
   build() {
     Column({ space: 8 }) {
       Stack({ alignContent: Alignment.Center }) {
-        this.OuterKey('左旋转', 'q', 31)
-        this.OuterKey('右旋转', 'e', 31)
-        this.OuterKey('左平移', 'left', 189)
-        this.OuterKey('右平移', 'right', 189)
+        this.OuterKey('左旋转', 'q', 16)
+        this.OuterKey('右旋转', 'e', 16)
+        this.OuterKey('左平移', 'left', 206)
+        this.OuterKey('右平移', 'right', 206)
         Stack({ alignContent: Alignment.Center }) {
           Column().width(236).height(236).borderRadius(118)
             .backgroundColor($r('app.color.control_separator'))
@@ -235,24 +247,22 @@ export struct DriveControls {
                 y: this.touchingKey === ['w', 'd', 's', 'a'][index] ? 0.96 : 1 })
               .animation({ duration: 120, curve: Curve.EaseOut })
           }, (index: number) => index.toString())
-          this.Direction('前进', 'w', 89, 21)
-          this.Direction('左转', 'a', 7, 104)
-          this.Direction('右转', 'd', 171, 104)
-          this.Direction('后退', 's', 89, 188)
+          this.Direction('前进', 'w', 89, 29)
+          this.Direction('左转', 'a', 12, 106)
+          this.Direction('右转', 'd', 166, 106)
+          this.Direction('后退', 's', 89, 183)
           Stack({ alignContent: Alignment.Center }) {
             Column().width(76).height(76).borderRadius(38)
               .backgroundColor($r('app.color.control_separator'))
             Column().width(64).height(64).borderRadius(32)
-              .backgroundColor($r('app.color.accent_green'))
-              .visualEffect(this.keyEffect('capture').buildEffect())
-              .border({ width: 1.5, color: $r('app.color.control_border') })
-              .shadow({ radius: this.touchingKey === 'capture' ? 12 : 0,
-                color: '#6662E6A7', offsetY: 2 })
-            Text('截图').fontSize(13).fontWeight(FontWeight.Bold).fontColor($r('app.color.white'))
-          }.width(76).height(76)
-            .scale({ x: this.touchingKey === 'capture' ? 0.94 : 1,
-              y: this.touchingKey === 'capture' ? 0.94 : 1 })
-            .animation({ duration: 120, curve: Curve.EaseOut })
+              .backgroundColor($r('app.color.control_side'))
+              .border({ width: 1.5, color: this.activeKey.length > 0 ?
+                $r('app.color.accent_green') : $r('app.color.control_border') })
+            SymbolGlyph($r('sys.symbol.car'))
+              .fontSize(24)
+              .fontColor([this.activeKey.length > 0 ?
+                $r('app.color.accent_green') : $r('app.color.text_secondary')])
+          }.width(76).height(76).hitTestBehavior(HitTestMode.None)
         }.width(236).height(236).hitTestBehavior(HitTestMode.None)
       }.width('100%').height(244)
         .onAreaChange((oldValue: Area, newValue: Area) => {
@@ -260,22 +270,10 @@ export struct DriveControls {
           if (Number.isFinite(width) && width > 0 && Math.abs(this.rowWidth - width) > 1) { this.rowWidth = width; }
         })
         .onTouch((event: TouchEvent) => this.touchPad(event))
-      Row({ space: 8 }) {
-        Text(`速度 ${this.sliderSpeed}`).fontSize(13).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_control'))
-        Slider({ value: this.sliderSpeed, min: 0, max: 100, step: 1, style: SliderStyle.OutSet })
-          .layoutWeight(1).selectedColor($r('app.color.accent_green'))
-          .onChange((value: number) => {
-            if (Date.now() - this.lastSliderVibration > 80) {
-              Haptics.soft();
-              this.lastSliderVibration = Date.now();
-            }
-            this.onSpeedChange(value);
-          })
-      }.width('100%').height(48).padding({ left: 8, right: 8 })
-        .backgroundColor($r('app.color.control_side')).borderRadius(14)
-        .border({ width: 1.5, color: $r('app.color.control_border') })
-    }.width('100%').padding({ left: 8, right: 8, top: 4, bottom: 4 })
+        .accessibilityGroup(true)
+        .accessibilityText('车辆方向控制盘')
+        .accessibilityDescription('按住方向区域持续移动，松手立即停车')
+    }.width('100%').padding({ left: 8, right: 8, top: 8, bottom: 8 })
       .backgroundColor($r('app.color.panel_background')).borderRadius(22)
   }
 }

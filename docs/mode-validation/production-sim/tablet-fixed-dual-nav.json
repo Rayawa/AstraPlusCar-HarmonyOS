@@ -1,0 +1,822 @@
+[
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.486520924782812,
+        "y": 1.6388187471379991,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.541994749669213,
+        "y": 1.6564665011319044,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.595633173682461,
+        "y": 1.673530363476803,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.65353598786362,
+        "y": 1.6919508459713213,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.708006483889777,
+        "y": 1.7092794133770144,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.765222894877529,
+        "y": 1.727481532080632,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.8194131012673616,
+        "y": 1.7447209316209569,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.875290548735092,
+        "y": 1.7624970890922904,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.930994217132968,
+        "y": 1.780217962647644,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 5.9855315129028055,
+        "y": 1.7975677808945332,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.041802139092137,
+        "y": 1.8154690193634113,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.0954290981200305,
+        "y": 1.8325292343801962,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.1495376417898395,
+        "y": 1.8497426547565385,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.205858193290638,
+        "y": 1.8676597758442315,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.263058991103046,
+        "y": 1.8858569275660677,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.31749955280165,
+        "y": 1.9031759720363985,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.370451104614252,
+        "y": 1.9200213213862574,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.4297101529379805,
+        "y": 1.9388732593745177,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.484850688550242,
+        "y": 1.9564149848562205,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.54337948493291,
+        "y": 1.9750346095573434,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.598547234278387,
+        "y": 1.9925849924782992,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.656567878173724,
+        "y": 2.0110429598553403,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.71273160855572,
+        "y": 2.0289101918190857,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.770492151660848,
+        "y": 2.0472854139596373,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.827385550167379,
+        "y": 2.0653847734823763,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.885208039415866,
+        "y": 2.0837797023999705,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.9258710033885675,
+        "y": 2.0967157129657235,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.955053226814926,
+        "y": 2.1059993832566795,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.976472023634746,
+        "y": 2.1128132933826826,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 6.991429048810136,
+        "y": 2.1175715356945557,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 75,
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.001966734557289,
+        "y": 2.1209238642226804,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "running"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "arrived"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  },
+  {
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.008349372860096,
+        "y": 2.122954357537872,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688240759-1",
+      "kind": "navigation",
+      "state": "stopped"
+    },
+    "detection": null
+  }
+]

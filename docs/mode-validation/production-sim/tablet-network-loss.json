@@ -1,0 +1,495 @@
+{
+  "before": {
+    "moving": true,
+    "controlBusy": true,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": {
+        "x": 7.0051952757119675,
+        "y": 2.1219507791766206,
+        "yaw": 0.0,
+        "age_ms": 0
+      }
+    },
+    "autonomy": {
+      "operationId": "1797688318381-2",
+      "kind": "navigation",
+      "state": "running"
+    }
+  },
+  "samples": [
+    {
+      "elapsed": 0.0,
+      "moving": true,
+      "controlBusy": true,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 7.000573378424153,
+          "y": 2.1204801725693603,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "running"
+      }
+    },
+    {
+      "elapsed": 0.168,
+      "moving": true,
+      "controlBusy": true,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.977827027532923,
+          "y": 2.1132426828917126,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "running"
+      }
+    },
+    {
+      "elapsed": 0.337,
+      "moving": true,
+      "controlBusy": true,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.955481489067094,
+          "y": 2.1061327246939667,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "running"
+      }
+    },
+    {
+      "elapsed": 0.506,
+      "moving": true,
+      "controlBusy": true,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.932749729855479,
+          "y": 2.0988998778327024,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "running"
+      }
+    },
+    {
+      "elapsed": 0.676,
+      "moving": true,
+      "controlBusy": true,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.910808945003377,
+          "y": 2.091918705131817,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "running"
+      }
+    },
+    {
+      "elapsed": 0.842,
+      "moving": true,
+      "controlBusy": true,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.88588169200179,
+          "y": 2.0839872906753265,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "running"
+      }
+    },
+    {
+      "elapsed": 1.027,
+      "moving": true,
+      "controlBusy": true,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.863482189359567,
+          "y": 2.0768601620236695,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "running"
+      }
+    },
+    {
+      "elapsed": 1.196,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 1.393,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 1.563,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 1.737,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 1.903,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 2.087,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 2.258,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 2.429,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 2.596,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 2.762,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 2.927,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 3.096,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 3.268,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 3.439,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 3.603,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 3.774,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    },
+    {
+      "elapsed": 3.937,
+      "moving": false,
+      "controlBusy": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.847194846840232,
+          "y": 2.071677815460755,
+          "yaw": 0.0,
+          "age_ms": 0
+        }
+      },
+      "autonomy": {
+        "operationId": "1797688318381-2",
+        "kind": "navigation",
+        "state": "failed",
+        "message": "Automatic task lease expired"
+      }
+    }
+  ]
+}

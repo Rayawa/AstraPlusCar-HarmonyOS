@@ -1,4 +1,5 @@
 import { MapPoint, MapPose } from './PhoneApi';
+import activity from './room_activity.json';
 
 /** Pixel calibration after cropping the original plan at (170, 265). The physical map frame is unchanged. */
 export class RoomMap {
@@ -8,6 +9,34 @@ export class RoomMap {
   static readonly originX: number = 160;
   static readonly originY: number = 1014;
   static readonly pixelsPerMetre: number = 148;
+  static readonly outer: MapPoint[] = activity.outer;
+  static readonly holes: MapPoint[][] = activity.holes;
+
+  /** Ray casting includes the boundary; an inner boundary belongs to its obstacle. */
+  static contains(point: MapPoint, ring: MapPoint[]): boolean {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[j];
+      const b = ring[i];
+      const cross = (point.x - a.x) * (b.y - a.y) - (point.y - a.y) * (b.x - a.x);
+      if (Math.abs(cross) < 1e-8 &&
+        point.x >= Math.min(a.x, b.x) - 1e-8 && point.x <= Math.max(a.x, b.x) + 1e-8 &&
+        point.y >= Math.min(a.y, b.y) - 1e-8 && point.y <= Math.max(a.y, b.y) + 1e-8) {
+        return true;
+      }
+      if ((a.y > point.y) !== (b.y > point.y) &&
+        point.x < a.x + (point.y - a.y) * (b.x - a.x) / (b.y - a.y)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  static isActivityPoint(point: MapPoint): boolean {
+    return Number.isFinite(point.x) && Number.isFinite(point.y) &&
+      RoomMap.contains(point, RoomMap.outer) &&
+      !RoomMap.holes.some((ring: MapPoint[]) => RoomMap.contains(point, ring));
+  }
 
   static toImage(point: MapPoint): MapPoint {
     return { x: (RoomMap.originX + point.x * RoomMap.pixelsPerMetre) / RoomMap.width,

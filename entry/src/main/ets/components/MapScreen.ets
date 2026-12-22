@@ -1,239 +1,667 @@
-import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { image } from '@kit.ImageKit';
-import { common } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
-import { MapPoint, MapPose } from '../services/PhoneApi';
+import { hdsEffect } from '@kit.UIDesignKit';
+import { MapObstacle, MapPoint, MapPose } from '../services/PhoneApi';
+import { HudLayoutMode, LegendLayoutMode, MapLayout, MapLayoutResult, OverlayMetrics } from '../services/MapLayout';
 import { RoomMap } from '../services/RoomMap';
+import { Haptics } from '../services/Haptics';
+import { RadarWarningHud } from './RadarWarningHud';
 
+interface ObstacleRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Embeddable map navigation view shared by portrait HdsTabs and landscape unified HUD. */
 @Component
 export struct MapScreen {
-  @Prop landscape: boolean = false;
+  @Prop @Watch('recomputeLayout') landscape: boolean = false;
   @Prop connected: boolean = false;
   @Prop pose: MapPose | null = null;
   @Prop goal: MapPoint | null = null;
+  @Prop path: MapPoint[] = [];
+  @Prop localPath: MapPoint[] = [];
+  @Prop safetyWarning: string = '';
+  @Prop obstacles: MapObstacle[] = [];
   @Prop running: boolean = false;
   @Prop busy: boolean = false;
   @Prop status: string = '';
   @Prop speed: number = 40;
-  @Prop cameraLabel: string = 'Astra Plus';
   @Prop cameraStatus: string = 'waiting';
   @Prop previewFps: number = 0;
+  @Prop cameraSource: string = 'astra';
+  @Prop astraReady: boolean = false;
+  @Prop orangePiReady: boolean = false;
+  @Prop secondaryPreviewFps: number = 0;
+  @Prop lidarReady: boolean = false;
+  @Prop frontMm: number | null = null;
+  @Prop leftMm: number | null = null;
+  @Prop rightMm: number | null = null;
   @Link cameraFrame: image.PixelMap | undefined;
+  @Link secondaryCameraFrame: image.PixelMap | undefined;
   onTarget: (goal: MapPoint) => void = () => {};
+  onInvalidTarget: () => void = () => {};
   onSpeed: (speed: number) => void = () => {};
   onCameraSwitch: () => void = () => {};
   onStop: () => void = () => {};
-  onBack: () => void = () => {};
-  onLeave: () => void = () => {};
   @State private viewWidth: number = 0;
   @State private viewHeight: number = 0;
-  @State private safeTop: number = 0;
-  @State private safeBottom: number = 0;
-  @State private safeLeft: number = 0;
-  @State private safeRight: number = 0;
-  private mainWindow: window.Window | null = null;
-  private disposed: boolean = false;
-  private readonly avoidAreaChanged = (_area: window.AvoidAreaOptions): void => this.updateSafeArea();
+  @State private landscapeWidth: number = 0;
+  @State private landscapeHeight: number = 0;
+  @State private camWidth: number = 320;
+  @State private camHeight: number = 180;
+  @State private stopPressed: boolean = false;
+  @State private layout: MapLayoutResult = MapLayout.empty();
+  private cardHudHeight: number = MapLayout.DEFAULT_METRICS.cardHudHeight;
+  private barHudHeight: number = MapLayout.DEFAULT_METRICS.barHudHeight;
+  private horizLegendWidth: number = MapLayout.DEFAULT_METRICS.horizLegendWidth;
+  private horizLegendHeight: number = MapLayout.DEFAULT_METRICS.horizLegendHeight;
+  private vertLegendWidth: number = MapLayout.DEFAULT_METRICS.vertLegendWidth;
+  private vertLegendHeight: number = MapLayout.DEFAULT_METRICS.vertLegendHeight;
+  private lastSliderVibration: number = 0;
 
-  aboutToAppear(): void {
-    this.disposed = false;
-    window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext)
-      .then((main: window.Window) => {
-        if (this.disposed) { return; }
-        this.mainWindow = main;
-        main.on('avoidAreaChange', this.avoidAreaChanged);
-        this.updateSafeArea();
-      }).catch(() => {});
+  private landscapeCameraWidth(): number {
+    if (this.landscapeWidth <= 0 || this.landscapeHeight <= 0) { return 336; }
+    const tileHeight = (this.landscapeHeight - 6) / 2;
+    const ideal = tileHeight * 16 / 9;
+    return Math.round(Math.min(this.landscapeWidth * 0.42, Math.max(250, ideal * 1.08)));
   }
 
-  aboutToDisappear(): void {
-    this.disposed = true;
-    if (this.mainWindow !== null) {
-      try { this.mainWindow.off('avoidAreaChange', this.avoidAreaChanged); } catch (error) { /* Window closed. */ }
-      this.mainWindow = null;
+  private recomputeLayout(): void {
+    if (this.viewWidth <= 0 || this.viewHeight <= 0) {
+      this.layout = MapLayout.empty();
+      return;
+    }
+    if (this.landscape) {
+      const metrics: OverlayMetrics = {
+        cardHudHeight: this.cardHudHeight,
+        barHudHeight: this.barHudHeight,
+        horizLegendWidth: this.horizLegendWidth,
+        horizLegendHeight: this.horizLegendHeight,
+        vertLegendWidth: this.vertLegendWidth,
+        vertLegendHeight: this.vertLegendHeight
+      };
+      this.layout = MapLayout.solveLandscape(this.viewWidth, this.viewHeight, metrics);
+    } else {
+      this.layout = MapLayout.solvePortrait(this.viewWidth, this.viewHeight);
     }
   }
 
-  private updateSafeArea(): void {
-    if (this.mainWindow === null) { return; }
-    try {
-      const areas: window.AvoidArea[] = [
-        this.mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM),
-        this.mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT),
-        this.mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR)
-      ];
-      let top: number = 0;
-      let bottom: number = 0;
-      let left: number = 0;
-      let right: number = 0;
-      for (const area of areas) {
-        top = Math.max(top, area.topRect.height);
-        bottom = Math.max(bottom, area.bottomRect.height);
-        left = Math.max(left, area.leftRect.width);
-        right = Math.max(right, area.rightRect.width);
-      }
-      this.safeTop = this.getUIContext().px2vp(top);
-      this.safeBottom = this.getUIContext().px2vp(bottom);
-      this.safeLeft = this.getUIContext().px2vp(left);
-      this.safeRight = this.getUIContext().px2vp(right);
-    } catch (error) { /* Rotation or window teardown can temporarily invalidate avoid areas. */ }
-  }
-
-  private imageWidth(): number {
-    return Math.min(this.viewWidth, this.viewHeight * RoomMap.width / RoomMap.height);
-  }
-
-  private imageHeight(): number { return this.imageWidth() * RoomMap.height / RoomMap.width; }
-  private left(): number { return (this.viewWidth - this.imageWidth()) / 2; }
-  private top(): number { return (this.viewHeight - this.imageHeight()) / 2; }
+  private imageWidth(): number { return this.layout.map.width; }
+  private imageHeight(): number { return this.layout.map.height; }
+  private left(): number { return this.layout.map.left; }
+  private top(): number { return this.layout.map.top; }
 
   private select(x: number, y: number): void {
-    if (this.busy || this.imageWidth() <= 0) { return; }
+    if (this.busy || this.imageWidth() <= 0 || this.imageHeight() <= 0) { return; }
+    if (this.landscape && (MapLayout.containsPoint(this.layout.hud, x, y) ||
+      MapLayout.containsPoint(this.layout.legend, x, y))) {
+      return;
+    }
     const u = (x - this.left()) / this.imageWidth();
     const v = (y - this.top()) / this.imageHeight();
     if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
-      this.onTarget(RoomMap.fromImage(u, v));
+      const goal = RoomMap.fromImage(u, v);
+      if (RoomMap.isActivityPoint(goal)) { this.onTarget(goal); }
+      else { this.onInvalidTarget(); }
     }
   }
 
   private stateText(): string {
+    if (this.status.startsWith('停车待确认')) { return this.status; }
+    if (this.safetyWarning.length > 0) { return `${this.safetyWarning} ${this.status}`; }
     if (this.status.length > 0) { return this.status; }
     if (!this.connected) { return '小车未连接'; }
     if (this.pose === null) { return '等待定位'; }
-    return '已定位 · 点击地图导航';
+    return '已定位 · 点击绿色区域导航';
+  }
+
+  private liveFor(source: string): boolean {
+    if (!this.connected) { return false; }
+    return source === this.cameraSource ? this.cameraStatus === 'live' :
+      (source === 'astra' ? this.astraReady : this.orangePiReady);
+  }
+
+  private fpsFor(source: string): number {
+    return source === this.cameraSource ? this.previewFps : this.secondaryPreviewFps;
+  }
+
+  private labelFor(source: string): string {
+    return source === 'astra' ? 'Astra Plus' : 'Orange Pi';
   }
 
   @Builder
-  private CameraPreview() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      if (this.cameraFrame !== undefined && this.cameraStatus === 'live') {
-        Image(this.cameraFrame).width('100%').height('100%').objectFit(ImageFit.Contain)
+  private CameraPreview(source: string) {
+    Stack({ alignContent: Alignment.BottomStart }) {
+      if (source === this.cameraSource && this.cameraFrame !== undefined && this.liveFor(source)) {
+        Image(this.cameraFrame).width('100%').height('100%').objectFit(this.landscape ? ImageFit.Cover : ImageFit.Contain)
+          .draggable(false).hitTestBehavior(HitTestMode.None)
+      } else if (source !== this.cameraSource && this.secondaryCameraFrame !== undefined && this.liveFor(source)) {
+        Image(this.secondaryCameraFrame).width('100%').height('100%').objectFit(this.landscape ? ImageFit.Cover : ImageFit.Contain)
+          .draggable(false).hitTestBehavior(HitTestMode.None)
       } else {
         Column({ space: 6 }) {
-          SymbolGlyph($r('sys.symbol.camera_slash')).fontSize(32).fontColor(['#8C9CA8'])
-          Text(this.connected ? '摄像头暂不可用' : '连接小车后显示实时画面')
-            .fontSize(12).fontColor('#A5B4C1')
+          SymbolGlyph($r('sys.symbol.camera_slash')).fontSize(28).fontColor(['#8C9CA8'])
+          Text(!this.connected ? '连接小车后显示实时画面' :
+            (this.liveFor(source) ? '等待实时画面' : '摄像头暂不可用'))
+            .fontSize(11).fontColor('#A5B4C1')
         }.width('100%').height('100%').justifyContent(FlexAlign.Center)
       }
-      Row({ space: 8 }) {
-        if (this.landscape) {
-          Button({ type: ButtonType.Circle, stateEffect: true }) {
-            SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(20).fontColor([Color.White])
-          }.width(40).height(40).backgroundColor('#66000000').accessibilityText('返回')
-            .onClick(() => this.onBack())
+      RadarWarningHud({
+        scanning: this.lidarReady,
+        frontMm: this.frontMm,
+        leftMm: this.leftMm,
+        rightMm: this.rightMm,
+        pictureWidth: this.camWidth,
+        pictureHeight: this.camHeight,
+        ringWidth: Math.min(360, this.camWidth * 0.50)
+      })
+        .position({ x: 0, y: 0 })
+      Text(this.labelFor(source) + ' · ' + this.fpsFor(source).toFixed(0) + ' FPS')
+        .fontSize(10).fontWeight(FontWeight.Medium).fontColor(Color.White).maxLines(1)
+        .padding({ left: 8, right: 8, top: 5, bottom: 5 }).backgroundColor('#990B1622')
+        .borderRadius(10).border({ width: 0.5, color: '#33FFFFFF' })
+        .margin({ left: 8, bottom: 8 })
+    }.width('100%').height('100%').backgroundColor('#060B11').clip(true)
+      .onAreaChange((_old: Area, area: Area) => {
+        const w: number = Number(area.width);
+        const h: number = Number(area.height);
+        if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+          this.camWidth = w;
+          this.camHeight = h;
         }
-        Text(this.cameraLabel + ' · ' + this.previewFps.toFixed(0) + ' FPS')
-          .fontSize(11).fontColor(Color.White).maxLines(1)
-          .padding({ left: 8, right: 8, top: 6, bottom: 6 }).backgroundColor('#66000000').borderRadius(10)
-        Blank()
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          SymbolGlyph($r('sys.symbol.arrow_triangle_2_circlepath_camera')).fontSize(22).fontColor([Color.White])
-        }.width(40).height(40).backgroundColor('#66000000').accessibilityText('切换摄像头')
-          .onClick(() => this.onCameraSwitch())
-      }.padding(10).width('100%').alignItems(VerticalAlign.Center)
-    }.width('100%').height('100%').backgroundColor(Color.Black).clip(true)
+      })
+      .accessibilityGroup(true)
+      .accessibilityText(`${this.labelFor(source)} 实时摄像头画面`)
+  }
+
+  private activityPath(): string {
+    const ringPath = (ring: MapPoint[]): string => {
+      return ring.map((point: MapPoint, index: number) => {
+        const imagePoint = RoomMap.toImage(point);
+        const x = this.getUIContext().vp2px(imagePoint.x * this.imageWidth());
+        const y = this.getUIContext().vp2px(imagePoint.y * this.imageHeight());
+        return (index === 0 ? 'M ' : 'L ') + x.toFixed(2) + ' ' + y.toFixed(2);
+      }).join(' ') + ' Z';
+    };
+    return [ringPath(RoomMap.outer)].concat(RoomMap.holes.map(ringPath)).join(' ');
+  }
+
+  private routePath(points: MapPoint[] = this.path): string {
+    if (points.length < 2 || this.imageWidth() <= 0) { return ''; }
+    return points.map((point: MapPoint, index: number) => {
+      const imagePoint = RoomMap.toImage(point);
+      const x = this.getUIContext().vp2px(imagePoint.x * this.imageWidth());
+      const y = this.getUIContext().vp2px(imagePoint.y * this.imageHeight());
+      return (index === 0 ? 'M ' : 'L ') + x.toFixed(2) + ' ' + y.toFixed(2);
+    }).join(' ');
+  }
+
+  private obstacleRect(box: MapObstacle): ObstacleRect {
+    const imgW = this.imageWidth();
+    const imgH = this.imageHeight();
+    const topLeft = RoomMap.toImage({ x: box.minX, y: box.maxY });
+    const bottomRight = RoomMap.toImage({ x: box.maxX, y: box.minY });
+    const rawW = (bottomRight.x - topLeft.x) * imgW;
+    const rawH = (bottomRight.y - topLeft.y) * imgH;
+    const centerX = (topLeft.x + bottomRight.x) / 2 * imgW;
+    const centerY = (topLeft.y + bottomRight.y) / 2 * imgH;
+    const width = Math.max(10, Math.min(imgW, rawW));
+    const height = Math.max(10, Math.min(imgH, rawH));
+    const left = Math.max(0, Math.min(imgW - width, centerX - width / 2));
+    const top = Math.max(0, Math.min(imgH - height, centerY - height / 2));
+    return { left: left, top: top, width: width, height: height };
+  }
+
+  private carArrowPath(): string {
+    const p = (value: number): string => this.getUIContext().vp2px(value).toFixed(2);
+    return `M ${p(9)} ${p(1.5)} L ${p(15.5)} ${p(15.5)} L ${p(9)} ${p(12)} L ${p(2.5)} ${p(15.5)} Z`;
+  }
+
+  private miniCarArrowPath(): string {
+    const p = (value: number): string => this.getUIContext().vp2px(value).toFixed(2);
+    return `M ${p(6)} ${p(1)} L ${p(10.5)} ${p(10.5)} L ${p(6)} ${p(8)} L ${p(1.5)} ${p(10.5)} Z`;
   }
 
   @Builder
   private MapView() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Image($r('app.media.floor_plan')).objectFit(ImageFit.Fill)
-        .width(this.imageWidth()).height(this.imageHeight())
-        .position({ x: this.left(), y: this.top() }).hitTestBehavior(HitTestMode.None)
-      if (this.goal !== null) {
-        Stack() {
-          Text('●').fontSize(16).fontColor('#FFB22E')
-        }.width(26).height(26).borderRadius(13).backgroundColor('#99222222')
-          .position({ x: this.left() + RoomMap.toImage(this.goal).x * this.imageWidth() - 13,
-            y: this.top() + RoomMap.toImage(this.goal).y * this.imageHeight() - 13 })
+      if (this.imageWidth() > 0 && this.imageHeight() > 0) {
+        Image($r('app.media.floor_plan')).objectFit(ImageFit.Fill).draggable(false)
+          .width(this.imageWidth()).height(this.imageHeight())
+          .position({ x: this.left(), y: this.top() }).hitTestBehavior(HitTestMode.None)
+        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.activityPath() })
+          .fill('#3748EAB0').stroke('#64F2BB').strokeWidth(1.5)
+          .position({ x: this.left(), y: this.top() }).hitTestBehavior(HitTestMode.None)
+      }
+      if (this.imageWidth() > 0 && this.imageHeight() > 0 && this.path.length >= 2) {
+        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.routePath() })
+          .fill(Color.Transparent)
+          .stroke('#5538BDF8')
+          .strokeWidth(6)
+          .strokeLineCap(LineCapStyle.Round)
+          .strokeLineJoin(LineJoinStyle.Round)
+          .position({ x: this.left(), y: this.top() })
+          .hitTestBehavior(HitTestMode.None)
+        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.routePath() })
+          .fill(Color.Transparent)
+          .stroke('#38BDF8')
+          .strokeWidth(2.6)
+          .strokeLineCap(LineCapStyle.Round)
+          .strokeLineJoin(LineJoinStyle.Round)
+          .position({ x: this.left(), y: this.top() })
           .hitTestBehavior(HitTestMode.None)
       }
-      if (this.pose !== null) {
-        Stack() {
-          Text('▲').fontSize(19).fontColor(Color.White)
-            .rotate({ angle: 90 - this.pose.yaw * 180 / Math.PI })
-        }.width(26).height(26).borderRadius(13).backgroundColor('#1677FF')
-          .position({ x: this.left() + RoomMap.toImage(this.pose).x * this.imageWidth() - 13,
-            y: this.top() + RoomMap.toImage(this.pose).y * this.imageHeight() - 13 })
-          .hitTestBehavior(HitTestMode.None)
+      if (this.imageWidth() > 0 && this.imageHeight() > 0 && this.obstacles.length > 0) {
+        ForEach(this.obstacles, (box: MapObstacle, index: number) => {
+          Stack() {}
+            .width(this.obstacleRect(box).width)
+            .height(this.obstacleRect(box).height)
+            .backgroundColor('#4DFF3B30')
+            .border({ width: 1.8, color: '#FF3B30' })
+            .borderRadius(3)
+            .position({
+              x: this.left() + this.obstacleRect(box).left,
+              y: this.top() + this.obstacleRect(box).top
+            })
+            .hitTestBehavior(HitTestMode.None)
+        }, (box: MapObstacle, index: number) => `${index}-${box.minX}-${box.minY}-${box.maxX}-${box.maxY}`)
+      }
+      if (this.imageWidth() > 0 && this.imageHeight() > 0 && this.goal !== null) {
+        Stack({ alignContent: Alignment.Center }) {
+          Stack() {}
+            .width(6).height(6).borderRadius(3)
+            .backgroundColor('#FFB22E')
+            .border({ width: 1, color: Color.White })
+        }
+        .width(14).height(14).borderRadius(7)
+        .backgroundColor('#44FFB22E')
+        .border({ width: 1.5, color: '#FFB22E' })
+        .position({ x: this.left() + RoomMap.toImage(this.goal).x * this.imageWidth() - 7,
+          y: this.top() + RoomMap.toImage(this.goal).y * this.imageHeight() - 7 })
+        .hitTestBehavior(HitTestMode.None)
+      }
+      if (this.imageWidth() > 0 && this.imageHeight() > 0 && this.pose !== null) {
+        Stack({ alignContent: Alignment.Center }) {
+          Path({ width: 18, height: 18, commands: this.carArrowPath() })
+            .fill('#1677FF')
+            .stroke(Color.White)
+            .strokeWidth(1.6)
+            .strokeLineJoin(LineJoinStyle.Round)
+            .width(18).height(18)
+        }
+        .width(18).height(18)
+        .rotate({ angle: 90 - this.pose.yaw * 180 / Math.PI })
+        .position({ x: this.left() + RoomMap.toImage(this.pose).x * this.imageWidth() - 9,
+          y: this.top() + RoomMap.toImage(this.pose).y * this.imageHeight() - 9 })
+        .hitTestBehavior(HitTestMode.None)
       }
     }
     .width('100%').height('100%').backgroundColor('#141E25').clip(true)
     .onAreaChange((_old: Area, area: Area) => {
-      this.viewWidth = Number(area.width); this.viewHeight = Number(area.height);
+      const w: number = Number(area.width);
+      const h: number = Number(area.height);
+      if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 &&
+        (Math.abs(w - this.viewWidth) > 0.5 || Math.abs(h - this.viewHeight) > 0.5)) {
+        this.viewWidth = w;
+        this.viewHeight = h;
+        this.recomputeLayout();
+      }
     })
     .gesture(TapGesture().onAction((event: GestureEvent) => {
       if (event.fingerList.length > 0) { this.select(event.fingerList[0].localX, event.fingerList[0].localY); }
     }))
-    .accessibilityText('导航地图，点击目的地')
+    .accessibilityText('室内导航地图')
+    .accessibilityDescription('点击绿色理论可活动区域设置目的地，蓝线是全局路线，黄色线是当前局部轨迹')
   }
 
   @Builder
   private NavigationControls() {
     Column({ space: 7 }) {
-      Row({ space: 6 }) {
-        Text('●').fontSize(10).fontColor(this.running ? '#48EAB0' : (this.busy ? '#FFB22E' : '#8C9CA8'))
-        Text(this.stateText()).fontSize(14).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2)
-        Button('停车 · 急停').fontSize(13).fontWeight(FontWeight.Medium)
-          .height(36).backgroundColor($r('app.color.danger')).fontColor(Color.White)
-          .onClick(() => this.onStop())
-      }.width('100%')
-      Row({ space: 6 }) {
-        Text('速度 ' + this.speed).fontSize(12).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).width(58)
-        Slider({ value: this.speed, min: 0, max: 100, step: 1, style: SliderStyle.OutSet })
-          .layoutWeight(1).height(28).trackThickness(4).blockSize({ width: 14, height: 14 })
-          .selectedColor($r('app.color.accent_green'))
-          .onChange((value: number) => this.onSpeed(value))
-      }.width('100%')
-    }.width('100%').padding({ left: 12, right: 12, top: 8, bottom: 8 })
-      .backgroundColor($r('app.color.panel_background'))
+      Row({ space: 8 }) {
+        Row({ space: 4 }) {
+          Stack() {}.width(10).height(10).backgroundColor('#3748EAB0')
+            .border({ width: 1.2, color: '#64F2BB' }).borderRadius(2)
+          Text('可活动区域')
+            .fontSize(10).fontColor(this.landscape ? '#B8C8D2' : $r('app.color.text_secondary'))
+        }
+        Row({ space: 4 }) {
+          Stack() {}.width(10).height(10).backgroundColor('#4DFF3B30')
+            .border({ width: 1.2, color: '#FF3B30' }).borderRadius(2)
+          Text('障碍物')
+            .fontSize(10).fontColor(this.landscape ? '#B8C8D2' : $r('app.color.text_secondary'))
+        }
+        Row({ space: 4 }) {
+          Stack() {}.width(12).height(3).backgroundColor('#38BDF8').borderRadius(2)
+          Text('路线')
+            .fontSize(10).fontColor(this.landscape ? '#B8C8D2' : $r('app.color.text_secondary'))
+        }
+      }.width('100%').alignItems(VerticalAlign.Center)
+      Row({ space: 8 }) {
+        Text('●').fontSize(9).fontColor(this.running ? '#48EAB0' : (this.busy ? '#FFB22E' : '#8C9CA8'))
+        Text(this.stateText()).fontSize(this.landscape ? 13 : 14).fontWeight(FontWeight.Medium)
+          .fontColor(this.landscape ? Color.White : $r('app.color.text_primary'))
+          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.landscape) {
+          Button('停车 · 急停').fontSize(12).fontWeight(FontWeight.Bold)
+            .height(34).backgroundColor('#E6D94040').fontColor(Color.White).borderRadius(12)
+            .scale({ x: this.stopPressed ? 0.96 : 1, y: this.stopPressed ? 0.96 : 1 })
+            .animation({ duration: 120, curve: Curve.EaseOut })
+            .visualEffect(new hdsEffect.HdsEffectBuilder()
+              .pressShadow(this.stopPressed ? hdsEffect.PressShadowType.BLEND_WHITE : hdsEffect.PressShadowType.NONE)
+              .pointLight({
+                illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
+                options: { color: '#FFFFFF', intensity: this.stopPressed ? 7 : 0, height: 100 }
+              }).buildEffect())
+            .accessibilityText('停车急停')
+            .onTouch((event: TouchEvent) => {
+              if (event.type === TouchType.Down) { this.stopPressed = true; }
+              if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.stopPressed = false; }
+            })
+            .onClick(() => { Haptics.hard(); this.onStop(); })
+        }
+      }.width('100%').alignItems(VerticalAlign.Center)
+      if (this.landscape) {
+        Row({ space: 6 }) {
+          Text(`速度 ${this.speed}`).fontSize(12).fontWeight(FontWeight.Medium)
+            .fontColor(Color.White).width(56)
+          Slider({ value: this.speed, min: 0, max: 100, step: 1, style: SliderStyle.OutSet })
+            .layoutWeight(1).height(26).trackThickness(4).blockSize({ width: 14, height: 14 })
+            .selectedColor('#48EAB0')
+            .trackColor('#44FFFFFF')
+            .accessibilityText(`导航速度 ${this.speed}`)
+            .onChange((value: number) => {
+              if (Date.now() - this.lastSliderVibration > 80) {
+                Haptics.soft();
+                this.lastSliderVibration = Date.now();
+              }
+              this.onSpeed(value);
+            })
+        }.width('100%')
+      }
+    }.width('100%').padding({ left: 12, right: 12, top: 9, bottom: 9 })
+      .backgroundColor(this.landscape ? '#CC0B1622' : $r('app.color.panel_background'))
+      .borderRadius(16)
+      .border({ width: 1, color: this.landscape ? '#33FFFFFF' : $r('app.color.control_border') })
+  }
+
+  @Builder
+  private LegendPoseItem() {
+    Row({ space: 5 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Path({ width: 12, height: 12, commands: this.miniCarArrowPath() })
+          .fill('#1677FF')
+          .stroke(Color.White)
+          .strokeWidth(1.2)
+          .strokeLineJoin(LineJoinStyle.Round)
+          .width(12).height(12)
+      }.width(14).height(14)
+      Text('当前位置').fontSize(10).fontColor('#B8C8D2').maxLines(1)
+    }.alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private LegendGoalItem() {
+    Row({ space: 5 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Stack({ alignContent: Alignment.Center }) {
+          Stack() {}
+            .width(5).height(5).borderRadius(2.5)
+            .backgroundColor('#FFB22E')
+            .border({ width: 0.8, color: Color.White })
+        }
+        .width(12).height(12).borderRadius(6)
+        .backgroundColor('#44FFB22E')
+        .border({ width: 1.2, color: '#FFB22E' })
+      }.width(14).height(14)
+      Text('终点').fontSize(10).fontColor('#B8C8D2').maxLines(1)
+    }.alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private LegendActivityItem() {
+    Row({ space: 5 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Stack() {}.width(10).height(10).backgroundColor('#3748EAB0')
+          .border({ width: 1.2, color: '#64F2BB' }).borderRadius(2)
+      }.width(14).height(14)
+      Text('可活动区域').fontSize(10).fontColor('#B8C8D2').maxLines(1)
+    }.alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private LegendObstacleItem() {
+    Row({ space: 5 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Stack() {}.width(10).height(10).backgroundColor('#4DFF3B30')
+          .border({ width: 1.2, color: '#FF3B30' }).borderRadius(2)
+      }.width(14).height(14)
+      Text('障碍物').fontSize(10).fontColor('#B8C8D2').maxLines(1)
+    }.alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private LegendRouteItem() {
+    Row({ space: 5 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Stack() {}.width(12).height(3).backgroundColor('#38BDF8').borderRadius(2)
+      }.width(14).height(14)
+      Text('路线').fontSize(10).fontColor('#B8C8D2').maxLines(1)
+    }.alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private LandscapeLegend() {
+    if (this.layout.legendMode === LegendLayoutMode.Horizontal) {
+      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+        Row() { this.LegendPoseItem() }.margin({ right: 10, top: 2, bottom: 2 })
+        Row() { this.LegendGoalItem() }.margin({ right: 10, top: 2, bottom: 2 })
+        Row() { this.LegendActivityItem() }.margin({ right: 10, top: 2, bottom: 2 })
+        Row() { this.LegendObstacleItem() }.margin({ right: 10, top: 2, bottom: 2 })
+        Row() { this.LegendRouteItem() }.margin({ top: 2, bottom: 2 })
+      }
+      .constraintSize({ maxWidth: Math.max(120, this.viewWidth - 16) })
+      .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+      .backgroundColor('#CC0B1622')
+      .borderRadius(12)
+      .border({ width: 1, color: '#33FFFFFF' })
+      .position({ x: this.layout.legend.left, y: this.layout.legend.top })
+      .onAreaChange((_old: Area, area: Area) => {
+        const w: number = Number(area.width);
+        const h: number = Number(area.height);
+        if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 &&
+          (Math.abs(w - this.horizLegendWidth) > 2 || Math.abs(h - this.horizLegendHeight) > 2)) {
+          this.horizLegendWidth = w;
+          this.horizLegendHeight = h;
+          this.recomputeLayout();
+        }
+      })
+    } else {
+      Column({ space: 8 }) {
+        this.LegendPoseItem()
+        this.LegendGoalItem()
+        this.LegendActivityItem()
+        this.LegendObstacleItem()
+        this.LegendRouteItem()
+      }
+      .width(this.layout.legend.width)
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 10, right: 10, top: 10, bottom: 10 })
+      .backgroundColor('#CC0B1622')
+      .borderRadius(12)
+      .border({ width: 1, color: '#33FFFFFF' })
+      .position({ x: this.layout.legend.left, y: this.layout.legend.top })
+      .onAreaChange((_old: Area, area: Area) => {
+        const w: number = Number(area.width);
+        const h: number = Number(area.height);
+        if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 &&
+          (Math.abs(w - this.vertLegendWidth) > 2 || Math.abs(h - this.vertLegendHeight) > 2)) {
+          this.vertLegendWidth = w;
+          this.vertLegendHeight = h;
+          this.recomputeLayout();
+        }
+      })
+    }
+  }
+
+  @Builder
+  private LandscapeFloatingHud() {
+    if (this.layout.hudMode === HudLayoutMode.Card) {
+      Column({ space: 9 }) {
+        Row({ space: 6 }) {
+          Text('●').fontSize(9).fontColor(this.running ? '#48EAB0' : (this.busy ? '#FFB22E' : '#8C9CA8'))
+          Text(this.stateText())
+            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(Color.White)
+            .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }.width('100%').alignItems(VerticalAlign.Center)
+
+        Row({ space: 6 }) {
+          Text(`速度 ${this.speed}`).fontSize(12).fontWeight(FontWeight.Medium)
+            .fontColor(Color.White).width(54).maxLines(1)
+          Slider({ value: this.speed, min: 0, max: 100, step: 1, style: SliderStyle.OutSet })
+            .layoutWeight(1).height(24).trackThickness(4).blockSize({ width: 13, height: 13 })
+            .selectedColor('#48EAB0')
+            .trackColor('#44FFFFFF')
+            .accessibilityText(`导航速度 ${this.speed}`)
+            .onChange((value: number) => {
+              if (Date.now() - this.lastSliderVibration > 80) {
+                Haptics.soft();
+                this.lastSliderVibration = Date.now();
+              }
+              this.onSpeed(value);
+            })
+        }.width('100%').alignItems(VerticalAlign.Center)
+
+        Button('停车 · 急停').fontSize(13).fontWeight(FontWeight.Bold)
+          .width('100%').height(36)
+          .backgroundColor('#E6D94040').fontColor(Color.White).borderRadius(10)
+          .scale({ x: this.stopPressed ? 0.96 : 1, y: this.stopPressed ? 0.96 : 1 })
+          .animation({ duration: 120, curve: Curve.EaseOut })
+          .visualEffect(new hdsEffect.HdsEffectBuilder()
+            .pressShadow(this.stopPressed ? hdsEffect.PressShadowType.BLEND_WHITE : hdsEffect.PressShadowType.NONE)
+            .pointLight({
+              illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
+              options: { color: '#FFFFFF', intensity: this.stopPressed ? 7 : 0, height: 100 }
+            }).buildEffect())
+          .accessibilityText('停车急停')
+          .onTouch((event: TouchEvent) => {
+            if (event.type === TouchType.Down) { this.stopPressed = true; }
+            if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.stopPressed = false; }
+          })
+          .onClick(() => { Haptics.hard(); this.onStop(); })
+      }
+      .width(this.layout.hud.width)
+      .padding(11)
+      .backgroundColor('#CC0B1622')
+      .borderRadius(14)
+      .border({ width: 1, color: '#33FFFFFF' })
+      .position({ x: this.layout.hud.left, y: this.layout.hud.top })
+      .onAreaChange((_old: Area, area: Area) => {
+        const h: number = Number(area.height);
+        if (Number.isFinite(h) && h > 0 && Math.abs(h - this.cardHudHeight) > 2) {
+          this.cardHudHeight = h;
+          this.recomputeLayout();
+        }
+      })
+    } else {
+      Column({ space: 6 }) {
+        Row({ space: 8 }) {
+          Text('●').fontSize(9).fontColor(this.running ? '#48EAB0' : (this.busy ? '#FFB22E' : '#8C9CA8'))
+          Text(this.stateText())
+            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(Color.White)
+            .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Button('停车 · 急停').fontSize(12).fontWeight(FontWeight.Bold)
+            .height(34).backgroundColor('#E6D94040').fontColor(Color.White).borderRadius(10)
+            .scale({ x: this.stopPressed ? 0.96 : 1, y: this.stopPressed ? 0.96 : 1 })
+            .animation({ duration: 120, curve: Curve.EaseOut })
+            .visualEffect(new hdsEffect.HdsEffectBuilder()
+              .pressShadow(this.stopPressed ? hdsEffect.PressShadowType.BLEND_WHITE : hdsEffect.PressShadowType.NONE)
+              .pointLight({
+                illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
+                options: { color: '#FFFFFF', intensity: this.stopPressed ? 7 : 0, height: 100 }
+              }).buildEffect())
+            .accessibilityText('停车急停')
+            .onTouch((event: TouchEvent) => {
+              if (event.type === TouchType.Down) { this.stopPressed = true; }
+              if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.stopPressed = false; }
+            })
+            .onClick(() => { Haptics.hard(); this.onStop(); })
+        }.width('100%').alignItems(VerticalAlign.Center)
+
+        Row({ space: 6 }) {
+          Text(`速度 ${this.speed}`).fontSize(12).fontWeight(FontWeight.Medium)
+            .fontColor(Color.White).width(54).maxLines(1)
+          Slider({ value: this.speed, min: 0, max: 100, step: 1, style: SliderStyle.OutSet })
+            .layoutWeight(1).height(24).trackThickness(4).blockSize({ width: 13, height: 13 })
+            .selectedColor('#48EAB0')
+            .trackColor('#44FFFFFF')
+            .accessibilityText(`导航速度 ${this.speed}`)
+            .onChange((value: number) => {
+              if (Date.now() - this.lastSliderVibration > 80) {
+                Haptics.soft();
+                this.lastSliderVibration = Date.now();
+              }
+              this.onSpeed(value);
+            })
+        }.width('100%').alignItems(VerticalAlign.Center)
+      }
+      .width(this.layout.hud.width)
+      .padding({ left: 11, right: 11, top: 8, bottom: 8 })
+      .backgroundColor('#CC0B1622')
+      .borderRadius(14)
+      .border({ width: 1, color: '#33FFFFFF' })
+      .position({ x: this.layout.hud.left, y: this.layout.hud.top })
+      .onAreaChange((_old: Area, area: Area) => {
+        const h: number = Number(area.height);
+        if (Number.isFinite(h) && h > 0 && Math.abs(h - this.barHudHeight) > 2) {
+          this.barHudHeight = h;
+          this.recomputeLayout();
+        }
+      })
+    }
   }
 
   build() {
-    HdsNavDestination() {
-      if (this.landscape) {
-        Row() {
-          Stack() { this.CameraPreview() }.layoutWeight(1.1).height('100%').backgroundColor(Color.Black)
-          Column() {
-            Stack() { this.MapView() }.layoutWeight(1).width('100%')
-            this.NavigationControls()
-          }.layoutWeight(1).height('100%')
-            .backgroundColor($r('app.color.panel_background'))
-        }.width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
-          .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
-          .backgroundColor(Color.Black)
-          .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.ALL])
-      } else {
-        Column({ space: 8 }) {
-          Stack() { this.CameraPreview() }
-            .width('100%').aspectRatio(16 / 9).borderRadius(16).clip(true)
-          Stack() { this.MapView() }.width('100%').aspectRatio(RoomMap.width / RoomMap.height)
-            .borderRadius(16).clip(true)
-          Blank().layoutWeight(1)
-          Column() { this.NavigationControls() }.width('100%').borderRadius(14).clip(true)
-        }.padding({ left: 14 + this.safeLeft, right: 14 + this.safeRight, top: 4, bottom: this.safeBottom + 10 })
-          .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent).backgroundColor($r('app.color.page_background'))
-          .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+    if (this.landscape) {
+      Row({ space: 8 }) {
+        Column({ space: 6 }) {
+          Stack() { this.CameraPreview('orange_pi') }
+            .layoutWeight(1).width('100%').borderRadius(14).clip(true)
+            .border({ width: 0.5, color: '#26FFFFFF' })
+          Stack() { this.CameraPreview('astra') }
+            .layoutWeight(1).width('100%').borderRadius(14).clip(true)
+            .border({ width: 0.5, color: '#26FFFFFF' })
+        }.width(this.landscapeCameraWidth()).height('100%')
+        Stack({ alignContent: Alignment.TopStart }) {
+          this.MapView()
+          if (this.viewWidth > 0 && this.viewHeight > 0) {
+            this.LandscapeLegend()
+            this.LandscapeFloatingHud()
+          }
+        }
+        .layoutWeight(1).height('100%')
+        .backgroundColor('#141E25')
+        .borderRadius(14).clip(true)
+        .border({ width: 0.5, color: '#33FFFFFF' })
       }
+      .width('100%').height('100%')
+      .onAreaChange((_old: Area, area: Area) => {
+        const w: number = Number(area.width);
+        const h: number = Number(area.height);
+        if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+          this.landscapeWidth = w;
+          this.landscapeHeight = h;
+        }
+      })
+    } else {
+      Column({ space: 8 }) {
+        Stack() { this.MapView() }
+          .width('100%').layoutWeight(1)
+          .borderRadius(18).clip(true)
+          .border({ width: 0.5, color: $r('app.color.control_border') })
+        this.NavigationControls()
+      }.width('100%').height('100%')
     }
-    .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
-    .background(this.landscape ? Color.Black : $r('app.color.page_background'))
-    .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM],
-      this.landscape ? [LayoutSafeAreaEdge.ALL] : [LayoutSafeAreaEdge.BOTTOM])
-    .titleBar({
-      enableComponentSafeArea: true,
-      style: {
-        originalStyle: { backgroundStyle: { backgroundColor: $r('app.color.page_background') },
-          contentStyle: { titleStyle: { mainTitleColor: $r('app.color.text_primary') },
-            backIconStyle: { backgroundColor: $r('app.color.input_background'),
-              iconColor: $r('app.color.text_primary') } } }
-      },
-      content: { title: { mainTitle: '地图模式' }, backIcon: { label: '返回' } }
-    })
-    .titleMode(HdsNavDestinationTitleMode.MINI)
-    .hideTitleBar(this.landscape)
-    .onHidden(() => this.onLeave())
   }
 }

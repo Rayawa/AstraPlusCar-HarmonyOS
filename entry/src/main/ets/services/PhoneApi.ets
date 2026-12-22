@@ -45,15 +45,34 @@ export interface MapPose extends MapPoint {
   age_ms: number;
 }
 
+export interface MapObstacle {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
 export interface PhoneMap {
   mapId: string;
   pose: MapPose | null;
+  obstacles?: MapObstacle[];
+  localizationQuality?: string;
 }
 
 export interface PhoneAutonomy {
   operationId: string;
   kind: string;
   state: string;
+  goal?: MapPoint;
+  path?: MapPoint[];
+  localPath?: MapPoint[];
+  controlEpoch?: number;
+  targetSpeed?: number;
+  updateSequence?: number;
+  stateRevision?: number;
+  pathRevision?: number;
+  phase?: string;
+  code?: string;
   message?: string;
 }
 
@@ -64,8 +83,16 @@ export interface PhoneDetection {
   message: string;
 }
 
+export interface PhonePower {
+  state: string;
+  percent?: number;
+}
+
 export interface PhoneStatus {
   bootId: string;
+  controlEpoch?: number;
+  motionFault?: boolean;
+  power?: PhonePower;
   mode: string;
   speed: number;
   moving: boolean;
@@ -117,6 +144,9 @@ interface RequestBody {
   kind?: string;
   mapId?: string;
   goal?: MapPoint;
+  force?: boolean;
+  controlEpoch?: number;
+  stopId?: string;
 }
 
 export class PhoneApi {
@@ -180,25 +210,60 @@ export class PhoneApi {
     return await this.request<PhoneStatus>('/api/v1/status', http.RequestMethod.GET);
   }
 
+  static autonomyMessage(code: string | undefined, message: string | undefined, fallback: string): string {
+    switch (code) {
+      case 'goal_unreachable': return '目的地不可达，请确认所在区域、通道和障碍物';
+      case 'invalid_goal': return '目的地坐标无效，请重新选择';
+      case 'map_mismatch': return '车端地图版本不一致';
+      case 'unsafe_position': return '当前位置不在车端安全通行区域';
+      case 'path_blocked': return '前方路线被阻挡，已停止导航';
+      case 'obstacle_or_sensor_unavailable': return '检测到障碍物或安全传感器不可用，已停止';
+      case 'scan_unavailable': return '雷达扫描不可用';
+      case 'localization_unavailable': return '定位不可用，请等待定位恢复';
+      case 'navigation_unavailable': return '车端导航未就绪，请检查地图和底盘标定';
+      case 'control_busy': return '小车正在执行其他运动任务';
+      case 'operation_expired': return '自动任务已取消或过期';
+      case 'lease_expired': return '自动任务连接超时，已停止';
+      case 'battery_critical': return '电量过低，已安全停车';
+      case 'battery_unavailable': return '电池监测失效，已安全停车';
+      case 'control_epoch_expired': return '停车后控制状态已更新，请重新确认任务';
+      case 'boot_expired': return '车端已重启，请重新连接';
+      case 'model_unavailable': return '巡检模型不可用';
+      case 'patrol_route_unavailable': return '车端尚未配置巡检路线';
+      case 'invalid_speed': return '速度必须为 0 到 100 的整数';
+      case 'invalid_operation':
+      case 'invalid_kind':
+      case 'invalid_patrol': return '自动任务参数无效';
+      default: return message && /[\u4e00-\u9fff]/.test(message) ? message : fallback;
+    }
+  }
+
   async startAutonomy(bootId: string, operationId: string, kind: string,
-    mapId: string, goal?: MapPoint, speed?: number): Promise<PhoneAutonomy> {
+    mapId: string, goal?: MapPoint, speed?: number, controlEpoch?: number): Promise<PhoneAutonomy> {
     return await this.request<PhoneAutonomy>('/api/v1/autonomy/start', http.RequestMethod.POST,
-      { bootId: bootId, operationId: operationId, kind: kind, mapId: mapId, goal: goal, speed: speed });
+      { bootId: bootId, operationId: operationId, kind: kind, mapId: mapId, goal: goal, speed: speed, controlEpoch: controlEpoch });
   }
 
-  async renewAutonomy(bootId: string, operationId: string, speed?: number): Promise<PhoneAutonomy> {
+  async renewAutonomy(bootId: string, operationId: string, speed?: number, controlEpoch?: number,
+    seq?: number): Promise<PhoneAutonomy> {
     return await this.request<PhoneAutonomy>('/api/v1/autonomy/renew', http.RequestMethod.POST,
-      { bootId: bootId, operationId: operationId, speed: speed });
+      { bootId: bootId, operationId: operationId, speed: speed, controlEpoch: controlEpoch, seq: seq });
   }
 
-  async stopAutonomy(bootId: string, operationId: string): Promise<void> {
-    const result = await this.request<PhoneAutonomy>('/api/v1/autonomy/stop', http.RequestMethod.POST,
-      { bootId: bootId, operationId: operationId });
-    if (result.operationId !== operationId || result.state !== 'stopped') { throw new Error('停车未确认'); }
+  async stopAutonomy(bootId: string, operationId: string, force: boolean = false,
+    stopId?: string): Promise<PhoneAutonomy> {
+    const body: RequestBody = force ?
+      { bootId: bootId || '*', operationId: operationId || '*', force: true, stopId: stopId } :
+      { bootId: bootId, operationId: operationId };
+    const result = await this.request<PhoneAutonomy>('/api/v1/autonomy/stop', http.RequestMethod.POST, body);
+    if (result.state !== 'stopped' || (!force && result.operationId !== operationId)) {
+      throw new Error('停车未确认');
+    }
+    return result;
   }
 
-  async session(): Promise<PhoneSession> {
-    return await this.request<PhoneSession>('/api/v1/control/session', http.RequestMethod.POST, {});
+  async session(controlEpoch?: number): Promise<PhoneSession> {
+    return await this.request<PhoneSession>('/api/v1/control/session', http.RequestMethod.POST, { controlEpoch: controlEpoch });
   }
 
   async command(sessionId: string, seq: number, commandId: string, key: string): Promise<PhoneResult> {
@@ -271,7 +336,9 @@ export class PhoneApi {
       const value = JSON.parse(response.result.toString()) as T;
       if (response.responseCode < 200 || response.responseCode >= 300) {
         const serverError = JSON.parse(response.result.toString()) as ServerError;
-        throw new Error(serverError.message ?? serverError.code ?? `HTTP ${response.responseCode}`);
+        throw new Error(path.startsWith('/api/v1/autonomy/') ?
+          PhoneApi.autonomyMessage(serverError.code, serverError.message, '车端自动任务请求失败') :
+          (serverError.message ?? serverError.code ?? `HTTP ${response.responseCode}`));
       }
       return value;
     } catch (error) {

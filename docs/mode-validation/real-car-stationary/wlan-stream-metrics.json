@@ -1,0 +1,81 @@
+{
+  "measured_at": "2026-12-21T20:13:59+0800",
+  "base": "http://192.168.8.204:8080",
+  "streams": {
+    "astra": {
+      "source": "astra",
+      "duration_s": 15,
+      "segments": 35,
+      "frames": 410,
+      "bytes_total": 8688904,
+      "avg_fps": 27.37,
+      "interval_p50_ms": 32.6,
+      "interval_p95_ms": 74.0,
+      "interval_max_ms": 1092.0,
+      "stalls_over_500ms": 1,
+      "stalls_over_1000ms": 1,
+      "seq_gaps": 16,
+      "errors": []
+    },
+    "orange_pi": {
+      "source": "orange_pi",
+      "duration_s": 15,
+      "segments": 15,
+      "frames": 157,
+      "bytes_total": 3150990,
+      "avg_fps": 10.47,
+      "interval_p50_ms": 50.7,
+      "interval_p95_ms": 87.2,
+      "interval_max_ms": 7257.2,
+      "stalls_over_500ms": 1,
+      "stalls_over_1000ms": 1,
+      "seq_gaps": 1,
+      "errors": [
+        "timed out"
+      ]
+    }
+  },
+  "final_status": {
+    "server_time": "2024-12-27T01:28:50+08:00",
+    "camera": {
+      "status": "live",
+      "frame_time": "2024-12-27T01:28:50+08:00",
+      "age_ms": 45
+    },
+    "lidar": {
+      "observed_at": "2024-12-27T01:28:49+08:00",
+      "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+      "health": "OK",
+      "status": "scanning",
+      "points": 5318,
+      "nearest_mm": 107.0,
+      "front_nearest_mm": 498.0,
+      "sector_90_mm": 195.0,
+      "sector_180_mm": 359.0,
+      "sector_270_mm": 750.0,
+      "age_seconds": 0.54
+    },
+    "cameras": {
+      "astra": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:28:50+08:00",
+        "age_ms": 46
+      },
+      "orange_pi": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:28:50+08:00",
+        "age_ms": 3
+      }
+    },
+    "bootId": "64b54ca8739b49509762f51ab87133ae",
+    "mode": "phone",
+    "speed": 40,
+    "moving": false,
+    "controlBusy": false,
+    "modelReady": false,
+    "map": {
+      "mapId": "704sdi-final-v1",
+      "pose": null
+    }
+  }
+}

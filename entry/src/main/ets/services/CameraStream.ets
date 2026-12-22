@@ -66,11 +66,11 @@ export class CameraStream {
       if (now - this.lastFrameAt > 2000) { fail('视频串流超时'); }
     }, 500);
     if (segmented) {
-      hilog.info(0x0000, 'AstraCamera', 'preview mode=segments fps=30 frames=12');
+      hilog.info(0x0000, 'AstraCamera', 'preview mode=segments');
       this.acceptedFrame = -1;
       const request = (): void => { this.requestSegment(url, current, onFrame, onRate, fail); };
       request();
-      // A 12-frame segment lasts about 400 ms; overlap its successor so
+      // The standard preview segments last about 400 ms; overlap the successor so
       // connection setup and a retransmitting segment do not stop all video.
       this.frameTimer = setInterval(request, 300);
       return;

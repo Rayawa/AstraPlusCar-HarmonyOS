@@ -8,6 +8,7 @@ export struct CaptureGallery {
   @Prop items: CaptureItem[] = [];
   onRemove: (name: string) => void = () => {};
   onDownload: (item: CaptureItem) => void = () => {};
+  onClose: () => void = () => {};
   @State private previewItem: CaptureItem | null = null;
   @State private showPreview: boolean = false;
   @State private galleryAnimStep1: number = 0;
@@ -16,8 +17,10 @@ export struct CaptureGallery {
   @State private previewAnimStep2: number = 0;
   private galleryTimers: number[] = [];
   private previewTimers: number[] = [];
+  private active: boolean = false;
 
   aboutToDisappear(): void {
+    this.active = false;
     this.clearTimers(this.galleryTimers);
     this.clearTimers(this.previewTimers);
   }
@@ -32,10 +35,16 @@ export struct CaptureGallery {
     this.galleryAnimStep1 = 0;
     this.galleryAnimStep2 = 0;
     const curve = curves.springMotion(0.35, 0.75);
-    this.galleryTimers.push(setTimeout(() => this.getUIContext().animateTo({ duration: 500, curve: curve },
-      () => this.galleryAnimStep1 = 1), 80));
-    this.galleryTimers.push(setTimeout(() => this.getUIContext().animateTo({ duration: 500, curve: curve },
-      () => this.galleryAnimStep2 = 1), 205));
+    this.galleryTimers.push(setTimeout(() => {
+      if (!this.active) { return; }
+      this.getUIContext().animateTo({ duration: 500, curve: curve },
+        () => this.galleryAnimStep1 = 1);
+    }, 80));
+    this.galleryTimers.push(setTimeout(() => {
+      if (!this.active) { return; }
+      this.getUIContext().animateTo({ duration: 500, curve: curve },
+        () => this.galleryAnimStep2 = 1);
+    }, 205));
   }
 
   private startPreviewEntrance(): void {
@@ -91,6 +100,7 @@ export struct CaptureGallery {
     Column({ space: 12 }) {
       if (this.previewItem !== null) {
         Image(this.previewItem.uri).width('100%').layoutWeight(1).objectFit(ImageFit.Contain)
+          .draggable(false)
           .bindContextMenu(this.CaptureActions(this.previewItem), ResponseType.LongPress)
           .opacity(this.previewAnimStep1).translate({ y: this.previewAnimStep1 ? 0 : 20 })
         Text(this.previewItem.time).fontSize(13).fontColor($r('app.color.text_secondary'))
@@ -119,7 +129,7 @@ export struct CaptureGallery {
               GridItem() {
                 Column({ space: 6 }) {
                   Image(item.uri).width('100%').height(130).objectFit(ImageFit.Cover)
-                    .borderRadius(12)
+                    .borderRadius(12).draggable(false)
                   Text(item.time).fontSize(11).fontColor($r('app.color.text_secondary')).width('100%')
                 }
                 .padding(8).backgroundColor($r('app.color.surface_background')).borderRadius(16)
@@ -140,15 +150,28 @@ export struct CaptureGallery {
         height: SheetSize.LARGE, showClose: true, title: { title: '截图预览' },
         backgroundColor: $r('app.color.gallery_background'),
         onAppear: () => this.startPreviewEntrance(),
-        onWillDismiss: (action: DismissSheetAction) => { Haptics.hard(); action.dismiss(); },
+        onWillDismiss: (action: DismissSheetAction) => {
+          this.clearTimers(this.previewTimers);
+          Haptics.hard();
+          action.dismiss();
+        },
         onDisappear: () => { this.stopPreviewEntrance(); this.showPreview = false; this.previewItem = null; }
       })
     }
-    .onShown(() => this.startGalleryEntrance())
-    .onWillDisappear(() => Haptics.hard())
-    .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
-    .background($r('app.color.gallery_background'))
-    .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.ALL])
+    .onShown(() => { this.active = true; this.startGalleryEntrance(); })
+    .onWillDisappear(() => {
+      this.active = false;
+      this.showPreview = false;
+      this.previewItem = null;
+      this.clearTimers(this.galleryTimers);
+      this.clearTimers(this.previewTimers);
+      Haptics.hard();
+    })
+    .onHidden(() => { this.active = false; this.onClose(); })
+    .onDisAppear(() => { this.active = false; this.onClose(); })
+    .width('100%').height('100%')
+    .backgroundColor($r('app.color.gallery_background'))
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .titleBar({
       enableComponentSafeArea: true,
       style: {

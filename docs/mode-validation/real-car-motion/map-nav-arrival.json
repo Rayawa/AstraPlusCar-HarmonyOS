@@ -1,0 +1,839 @@
+[
+  {
+    "t": 0.0,
+    "status": {
+      "server_time": "2024-12-27T01:33:02+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:02+08:00",
+        "age_ms": 45
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:01+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5524,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 2224.0,
+        "sector_90_mm": 760.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1384.0,
+        "age_seconds": 0.84
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:02+08:00",
+          "age_ms": 45
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:02+08:00",
+          "age_ms": 3
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": false,
+      "controlBusy": false,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.182483463378832,
+          "y": 1.8744409518698595,
+          "yaw": 0.05922221825355889,
+          "age_ms": 130
+        }
+      }
+    }
+  },
+  {
+    "t": 3.26,
+    "status": {
+      "server_time": "2024-12-27T01:33:05+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:05+08:00",
+        "age_ms": 69
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:04+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5609,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 2140.0,
+        "sector_90_mm": 738.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1384.0,
+        "age_seconds": 0.8
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:05+08:00",
+          "age_ms": 69
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:05+08:00",
+          "age_ms": 31
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": true,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.324461968677641,
+          "y": 1.8783658178561704,
+          "yaw": 0.06032642472897676,
+          "age_ms": 223
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 6.46,
+    "status": {
+      "server_time": "2024-12-27T01:33:08+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:08+08:00",
+        "age_ms": 24
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:07+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5457,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1952.0,
+        "sector_90_mm": 748.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1398.0,
+        "age_seconds": 0.88
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:08+08:00",
+          "age_ms": 24
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:08+08:00",
+          "age_ms": 6
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": true,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.543036897399424,
+          "y": 1.8785662589001229,
+          "yaw": 0.04968202499609431,
+          "age_ms": 146
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 7.32,
+    "status": {
+      "server_time": "2024-12-27T01:33:09+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:09+08:00",
+        "age_ms": 54
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:08+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5532,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1890.0,
+        "sector_90_mm": 754.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1394.0,
+        "age_seconds": 0.63
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:09+08:00",
+          "age_ms": 54
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:09+08:00",
+          "age_ms": 24
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": true,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.592667378065026,
+          "y": 1.8792455965545278,
+          "yaw": 0.050007859236451235,
+          "age_ms": 227
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 8.16,
+    "status": {
+      "server_time": "2024-12-27T01:33:10+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:10+08:00",
+        "age_ms": 45
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:09+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5505,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1822.0,
+        "sector_90_mm": 766.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1398.0,
+        "age_seconds": 0.4
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:10+08:00",
+          "age_ms": 45
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:10+08:00",
+          "age_ms": 63
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": true,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.630781317939419,
+          "y": 1.8773789722858762,
+          "yaw": 0.04471772656567152,
+          "age_ms": 291
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 9.04,
+    "status": {
+      "server_time": "2024-12-27T01:33:11+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:11+08:00",
+        "age_ms": 50
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:10+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5423,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1780.0,
+        "sector_90_mm": 770.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1400.0,
+        "age_seconds": 0.22
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:11+08:00",
+          "age_ms": 50
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:11+08:00",
+          "age_ms": 48
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": false,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.663976404977586,
+          "y": 1.8760431190230507,
+          "yaw": 0.0436453250482951,
+          "age_ms": 220
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 9.89,
+    "status": {
+      "server_time": "2024-12-27T01:33:11+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:11+08:00",
+        "age_ms": 24
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:11+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 4850,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1766.0,
+        "sector_90_mm": 774.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1404.0,
+        "age_seconds": 0.1
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:11+08:00",
+          "age_ms": 25
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:11+08:00",
+          "age_ms": 10
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": false,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.669848482920999,
+          "y": 1.8757614325299041,
+          "yaw": 0.04374367035476423,
+          "age_ms": 304
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 10.73,
+    "status": {
+      "server_time": "2024-12-27T01:33:12+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:12+08:00",
+        "age_ms": 41
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:11+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 4850,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1766.0,
+        "sector_90_mm": 774.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1404.0,
+        "age_seconds": 0.96
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:12+08:00",
+          "age_ms": 41
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:12+08:00",
+          "age_ms": 39
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": false,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.67643474106849,
+          "y": 1.8739722561550773,
+          "yaw": 0.044172346727158196,
+          "age_ms": 235
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 11.54,
+    "status": {
+      "server_time": "2024-12-27T01:33:13+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:13+08:00",
+        "age_ms": 21
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:12+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5168,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1768.0,
+        "sector_90_mm": 774.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1402.0,
+        "age_seconds": 0.7
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:13+08:00",
+          "age_ms": 21
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:13+08:00",
+          "age_ms": 31
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": true,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.675638729308934,
+          "y": 1.8737418022524475,
+          "yaw": 0.045447512264821466,
+          "age_ms": 118
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 12.42,
+    "status": {
+      "server_time": "2024-12-27T01:33:14+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:14+08:00",
+        "age_ms": 41
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:13+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5374,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1766.0,
+        "sector_90_mm": 772.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1404.0,
+        "age_seconds": 0.47
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:14+08:00",
+          "age_ms": 41
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:14+08:00",
+          "age_ms": 63
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": true,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.694683407520809,
+          "y": 1.8747662959187195,
+          "yaw": 0.04507653007446022,
+          "age_ms": 371
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 13.26,
+    "status": {
+      "server_time": "2024-12-27T01:33:15+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:15+08:00",
+        "age_ms": 34
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:15+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5411,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1722.0,
+        "sector_90_mm": 774.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1400.0,
+        "age_seconds": 0.25
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:15+08:00",
+          "age_ms": 34
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:15+08:00",
+          "age_ms": 36
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": true,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.7349092740733925,
+          "y": 1.8757371583528823,
+          "yaw": 0.04129293215070318,
+          "age_ms": 300
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 14.14,
+    "status": {
+      "server_time": "2024-12-27T01:33:16+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:16+08:00",
+        "age_ms": 67
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:16+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5404,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1688.0,
+        "sector_90_mm": 782.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1396.0,
+        "age_seconds": 0.08
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:16+08:00",
+          "age_ms": 68
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:16+08:00",
+          "age_ms": 50
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": true,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.7638257324089786,
+          "y": 1.8752446450970035,
+          "yaw": 0.03907531453765678,
+          "age_ms": 362
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 14.99,
+    "status": {
+      "server_time": "2024-12-27T01:33:17+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:17+08:00",
+        "age_ms": 41
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:16+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5404,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1688.0,
+        "sector_90_mm": 782.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1396.0,
+        "age_seconds": 0.95
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:17+08:00",
+          "age_ms": 41
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:17+08:00",
+          "age_ms": 43
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": false,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.797095099655274,
+          "y": 1.8754169738971769,
+          "yaw": 0.03750766487678625,
+          "age_ms": 147
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 15.82,
+    "status": {
+      "server_time": "2024-12-27T01:33:17+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:17+08:00",
+        "age_ms": 74
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:17+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 4880,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1658.0,
+        "sector_90_mm": 792.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1384.0,
+        "age_seconds": 0.78
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:17+08:00",
+          "age_ms": 74
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:17+08:00",
+          "age_ms": 56
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": false,
+      "controlBusy": true,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.805673886323392,
+          "y": 1.8746123484857065,
+          "yaw": 0.03839585476430507,
+          "age_ms": 211
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "running"
+      }
+    }
+  },
+  {
+    "t": 18.64,
+    "status": {
+      "server_time": "2024-12-27T01:33:20+08:00",
+      "camera": {
+        "status": "live",
+        "frame_time": "2024-12-27T01:33:20+08:00",
+        "age_ms": 23
+      },
+      "lidar": {
+        "observed_at": "2024-12-27T01:33:20+08:00",
+        "serial": "89DFED95C4E493CAA5E69EF0180F4B6E",
+        "health": "OK",
+        "status": "scanning",
+        "points": 5302,
+        "nearest_mm": 102.0,
+        "front_nearest_mm": 1632.0,
+        "sector_90_mm": 804.0,
+        "sector_180_mm": 102.0,
+        "sector_270_mm": 1380.0,
+        "age_seconds": 0.39
+      },
+      "cameras": {
+        "astra": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:20+08:00",
+          "age_ms": 23
+        },
+        "orange_pi": {
+          "status": "live",
+          "frame_time": "2024-12-27T01:33:20+08:00",
+          "age_ms": 29
+        }
+      },
+      "bootId": "c49ea846d7f142598bd93d6adec504e8",
+      "mode": "phone",
+      "speed": 40,
+      "moving": false,
+      "controlBusy": false,
+      "modelReady": false,
+      "map": {
+        "mapId": "704sdi-final-v1",
+        "pose": {
+          "x": 6.828674121349156,
+          "y": 1.8751036826494802,
+          "yaw": 0.0348403076911854,
+          "age_ms": 125
+        }
+      },
+      "autonomy": {
+        "operationId": "1797857228471-5",
+        "kind": "navigation",
+        "state": "stopped",
+        "message": "自动任务连接超时，已停止",
+        "code": "lease_expired"
+      }
+    }
+  }
+]

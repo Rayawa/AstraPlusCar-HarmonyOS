@@ -186,5 +186,8 @@ export struct LandscapeControlPad {
     }
     .width(this.padDiameter).height(this.padDiameter)
     .onTouch((event: TouchEvent) => this.touchPad(event))
+    .accessibilityGroup(true)
+    .accessibilityText(this.drive ? '左侧驾驶方向控制盘' : '右侧平移旋转控制盘')
+    .accessibilityDescription(this.drive ? '按住方向区域持续移动，中心点击急停' : '按住平移或旋转，中心点击截图')
   }
 }

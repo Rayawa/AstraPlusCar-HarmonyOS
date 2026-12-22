@@ -33,6 +33,9 @@ struct ConnectionChip {
       if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressed = false; }
     })
     .onClick(() => this.onOpen())
+    .accessibilityGroup(true)
+    .accessibilityText(`${this.label}${this.ready ? (this.car ? '已连接' : '在线') : (this.car ? '未连接' : '离线')}`)
+    .accessibilityDescription('点击打开连接设置')
   }
 }
 

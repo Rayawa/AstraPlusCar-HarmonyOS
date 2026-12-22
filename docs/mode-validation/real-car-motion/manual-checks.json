@@ -1,0 +1,80 @@
+{
+  "forward_w": {
+    "hold_cmd_elapsed_s": 2.992,
+    "before_pose": {
+      "x": 6.175747467638962,
+      "y": 1.874580125667007,
+      "yaw": 0.0623386777241115,
+      "age_ms": 227
+    },
+    "before_lidar": {
+      "front_nearest_mm": 2224.0,
+      "sector_90_mm": 764.0,
+      "sector_180_mm": 103.0,
+      "sector_270_mm": 1372.0
+    },
+    "after_0_3s": {
+      "moving": false,
+      "controlBusy": false,
+      "pose": {
+        "x": 6.268250812351397,
+        "y": 1.878524650625845,
+        "yaw": 0.051068723959951434,
+        "age_ms": 117
+      },
+      "lidar_front": 2148.0,
+      "lidar_right": 1376.0
+    },
+    "after_1_5s": {
+      "moving": false,
+      "controlBusy": false,
+      "pose": {
+        "x": 6.273632495228752,
+        "y": 1.8751565225603248,
+        "yaw": 0.052759044153980916,
+        "age_ms": 194
+      },
+      "lidar_front": 2144.0,
+      "lidar_right": 1378.0
+    }
+  },
+  "strafe_right": {
+    "hold_cmd_elapsed_s": 2.491,
+    "before_pose": {
+      "x": 6.273632495228752,
+      "y": 1.8751565225603248,
+      "yaw": 0.052759044153980916,
+      "age_ms": 230
+    },
+    "before_lidar": {
+      "front_nearest_mm": 2144.0,
+      "sector_90_mm": 766.0,
+      "sector_180_mm": 102.0,
+      "sector_270_mm": 1378.0
+    },
+    "after_0_3s": {
+      "moving": false,
+      "controlBusy": false,
+      "pose": {
+        "x": 6.207160878824641,
+        "y": 1.8707199181762197,
+        "yaw": 0.055530995751404966,
+        "age_ms": 144
+      },
+      "lidar_front": 2152.0,
+      "lidar_right": 1380.0
+    },
+    "after_1_5s": {
+      "moving": false,
+      "controlBusy": false,
+      "pose": {
+        "x": 6.206481423311915,
+        "y": 1.8730328753821828,
+        "yaw": 0.056002169136854185,
+        "age_ms": 326
+      },
+      "lidar_front": 2224.0,
+      "lidar_right": 1384.0
+    }
+  }
+}

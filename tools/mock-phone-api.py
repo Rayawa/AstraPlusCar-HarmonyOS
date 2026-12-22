@@ -4,13 +4,35 @@ import argparse
 import io
 import json
 import math
+from pathlib import Path
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from PIL import Image, ImageDraw
 
-MAP_ID = "704sdi-final-v1"
+ACTIVITY = json.loads((Path(__file__).parent.parent / "entry/src/main/ets/services/room_activity.json").read_text())
+MAP_ID = ACTIVITY["mapId"]
+
+
+def activity_point(goal):
+    if not isinstance(goal, dict) or any(type(goal.get(axis)) not in (int, float) for axis in ("x", "y")):
+        return False
+    def contains(ring):
+        x, y = goal["x"], goal["y"]
+        inside = False
+        for a, b in zip(ring, ring[1:] + ring[:1]):
+            cross = (x - a["x"]) * (b["y"] - a["y"]) - (y - a["y"]) * (b["x"] - a["x"])
+            if (abs(cross) < 1e-8 and min(a["x"], b["x"]) - 1e-8 <= x <= max(a["x"], b["x"]) + 1e-8
+                    and min(a["y"], b["y"]) - 1e-8 <= y <= max(a["y"], b["y"]) + 1e-8):
+                return True
+            if (a["y"] > y) != (b["y"] > y) and x < a["x"] + (y - a["y"]) * (b["x"] - a["x"]) / (b["y"] - a["y"]):
+                inside = not inside
+        return inside
+
+    return contains(ACTIVITY["outer"]) and not any(contains(hole) for hole in ACTIVITY["holes"])
+
+
 BOOT = "mock-boot"
 SOURCES = ("astra", "orange_pi")
 LOCK = threading.Lock()
@@ -18,6 +40,8 @@ OP = {}
 STOPPED = set()
 POSE = {"x": 5.5, "y": 2.5, "yaw": 0.0, "age_ms": 0}
 SPEED = 40
+CONTROL_EPOCH = 0
+STOP_RESULTS = {}
 CAPTURES = {}
 
 
@@ -34,12 +58,31 @@ def frame(source):
 
 
 def expire():
-    if OP.get("state") in ("armed", "running") and time.monotonic() > OP["deadline"]:
+    now = time.monotonic()
+    if OP.get("state") not in ("armed", "running"):
+        return
+    if OP.get("kind") == "patrol" and now > OP["deadline"]:
         OP["state"] = "stopped"
+    elif OP.get("kind") == "navigation":
+        elapsed = now - OP.get("last_tick", now)
+        OP["last_tick"] = now
+        step = elapsed * .25 * OP["speed"] / 100
+        dx, dy = OP["goal"]["x"] - POSE["x"], OP["goal"]["y"] - POSE["y"]
+        distance = math.hypot(dx, dy)
+        if distance <= step:
+            POSE.update(OP["goal"])
+            OP["state"] = "arrived"
+        elif step > 0:
+            POSE.update(x=POSE["x"] + step * dx / distance, y=POSE["y"] + step * dy / distance,
+                        yaw=math.atan2(dy, dx))
 
 
 def operation():
-    return {key: OP[key] for key in ("operationId", "kind", "state")}
+    value = {key: OP[key] for key in ("operationId", "kind", "state")}
+    value.update(controlEpoch=CONTROL_EPOCH, targetSpeed=OP["speed"], updateSequence=OP.get("seq", -1))
+    if OP["kind"] == "navigation":
+        value.update(goal=OP["goal"], path=[dict(x=POSE["x"], y=POSE["y"]), OP["goal"]], localPath=[])
+    return value
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -68,10 +111,10 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 expire()
                 camera = {"status": "live", "frame_time": None, "age_ms": 0}
-                status = dict(bootId=BOOT, mode="phone", speed=SPEED,
-                              moving=OP.get("state") == "running" and OP.get("speed", 40) > 0, controlBusy=False,
+                status = dict(bootId=BOOT, controlEpoch=CONTROL_EPOCH, mode="phone", speed=OP.get("speed", SPEED),
+                              moving=OP.get("state") == "running" and OP.get("speed", 40) > 0, controlBusy=OP.get("state") in ("armed", "running"),
                               camera=camera, cameras={source: camera for source in SOURCES},
-                              modelReady=True, map={"mapId": MAP_ID, "pose": dict(POSE)},
+                              modelReady=True, map={"mapId": MAP_ID, "pose": dict(POSE), "obstacles": []},
                               lidar=dict(status="scanning", health="OK", points=360,
                                          nearest_mm=900, front_nearest_mm=1200,
                                          sector_90_mm=1100, sector_270_mm=900, age_seconds=0))
@@ -115,13 +158,29 @@ class Handler(BaseHTTPRequestHandler):
             self.error("unsupported GET", 404)
 
     def do_POST(self):
-        global SPEED
+        global SPEED, CONTROL_EPOCH
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         path = urlsplit(self.path).path
         with LOCK:
             expire()
             if path.startswith("/api/v1/autonomy/"):
                 identifier = body.get("operationId")
+                if path.endswith("/stop") and body.get("force") is True:
+                    stop_id = body.get("stopId")
+                    if stop_id and stop_id in STOP_RESULTS:
+                        self.reply(STOP_RESULTS[stop_id])
+                        return
+                    CONTROL_EPOCH += 1
+                    STOPPED.add(identifier)
+                    if OP:
+                        STOPPED.add(OP["operationId"])
+                        OP["state"] = "stopped"
+                    result = dict(operationId=identifier or "*", kind=OP.get("kind", ""), state="stopped",
+                                  controlEpoch=CONTROL_EPOCH)
+                    if stop_id:
+                        STOP_RESULTS[stop_id] = result
+                    self.reply(result)
+                    return
                 if body.get("bootId") != BOOT or not identifier:
                     self.error("invalid boot or operation")
                     return
@@ -130,6 +189,9 @@ class Handler(BaseHTTPRequestHandler):
                     if OP.get("operationId") == identifier:
                         OP["state"] = "stopped"
                     self.reply({"operationId": identifier, "kind": OP.get("kind", ""), "state": "stopped"})
+                    return
+                if body.get("controlEpoch", 0) != CONTROL_EPOCH:
+                    self.error("control epoch expired")
                     return
                 if identifier in STOPPED:
                     self.error("operation already stopped")
@@ -145,28 +207,24 @@ class Handler(BaseHTTPRequestHandler):
                         self.error("invalid map or kind")
                         return
                     goal = body.get("goal")
-                    if body["kind"] == "navigation" and (not goal or not 0 <= goal["x"] <= 8.4 or not .2 <= goal["y"] <= 6.6):
+                    if body["kind"] == "navigation" and (not activity_point(goal)):
                         self.error("目的地不可达")
                         return
                     OP.clear()
-                    OP.update(operationId=identifier, kind=body["kind"], state="armed",
-                              deadline=time.monotonic() + 1.5, goal=goal, ticks=0, speed=body.get("speed", 40))
+                    OP.update(operationId=identifier, kind=body["kind"],
+                              state="running" if body["kind"] == "navigation" else "armed",
+                              deadline=time.monotonic() + 1.2, goal=goal, ticks=0, speed=body.get("speed", 40),
+                              last_tick=time.monotonic(), seq=-1)
                 elif path.endswith("/renew") and OP.get("operationId") == identifier:
                     if OP["state"] in ("armed", "running"):
                         OP["state"] = "running"
-                        OP["deadline"] = time.monotonic() + 1.5
+                        OP["deadline"] = time.monotonic() + 1.2
                         OP["ticks"] += 1
                         if OP["kind"] == "navigation":
-                            OP["speed"] = body.get("speed", OP["speed"])
-                            step = .15 * OP["speed"] / 40
-                            dx, dy = OP["goal"]["x"] - POSE["x"], OP["goal"]["y"] - POSE["y"]
-                            distance = math.hypot(dx, dy)
-                            if distance <= step:
-                                POSE.update(OP["goal"])
-                                OP["state"] = "arrived"
-                            elif step > 0:
-                                POSE.update(x=POSE["x"] + step * dx / distance,
-                                            y=POSE["y"] + step * dy / distance, yaw=math.atan2(dy, dx))
+                            seq = body.get("seq", OP["seq"] + 1)
+                            if seq > OP["seq"]:
+                                OP["seq"] = seq
+                                OP["speed"] = body.get("speed", OP["speed"])
                 else:
                     self.error("unknown operation")
                     return
@@ -176,6 +234,9 @@ class Handler(BaseHTTPRequestHandler):
                 CAPTURES[name] = frame(body.get("source", "astra"))
                 self.reply({"captureId": name, "url": "/api/v1/camera/captures/" + name})
             elif path == "/api/v1/control/session":
+                if body.get("controlEpoch", 0) != CONTROL_EPOCH or OP.get("state") in ("running", "armed"):
+                    self.error("control unavailable")
+                    return
                 self.reply({"sessionId": "mock-manual", "bootId": BOOT, "leaseMs": 600})
             elif path in ("/api/v1/control/command", "/api/v1/control/renew", "/api/v1/control/stop", "/api/v1/control/speed"):
                 if path.endswith("/speed"):

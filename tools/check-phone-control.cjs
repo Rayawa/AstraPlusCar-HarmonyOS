@@ -27,7 +27,11 @@ function load(source, name, modules = {}, logger = console) {
 }
 const Parser = load(fs.readFileSync(path.join(root, 'services/MjpegParser.ets'), 'utf8'), 'MjpegParser');
 const PhoneApi = load(fs.readFileSync(path.join(root, 'services/PhoneApi.ets'), 'utf8'), 'PhoneApi');
-const RoomMap = load(fs.readFileSync(path.join(root, 'services/RoomMap.ets'), 'utf8'), 'RoomMap');
+const activity = JSON.parse(fs.readFileSync(path.join(root, 'services/room_activity.json'), 'utf8'));
+const RoomMap = load(fs.readFileSync(path.join(root, 'services/RoomMap.ets'), 'utf8'), 'RoomMap',
+  { './room_activity.json': { default: activity } });
+const MapLayout = load(fs.readFileSync(path.join(root, 'services/MapLayout.ets'), 'utf8'), 'MapLayout',
+  { './RoomMap': { RoomMap } });
 assert.equal(new PhoneApi().streamUrl(15), 'http://192.168.8.204:8080/api/v1/camera/stream.mjpg?fps=15');
 assert.equal(new PhoneApi().frameUrl(), 'http://192.168.8.204:8080/api/v1/camera/frame.jpg');
 assert.equal(new PhoneApi().streamUrl(30, 12), 'http://192.168.8.204:8080/api/v1/camera/stream.mjpg?fps=30&frames=12');
@@ -621,6 +625,25 @@ function testMapCalibration() {
     'http://192.168.8.204:8080/api/v1/camera/stream.mjpg?fps=30&frames=12&source=orange_pi');
   assert.equal(new PhoneApi().frameUrl('astra'),
     'http://192.168.8.204:8080/api/v1/camera/frame.jpg?source=astra');
+  assert.equal(RoomMap.holes.length, 0);
+  for (const point of [{ x: 1.7, y: 5.85 }, { x: 2.3, y: 5 }, { x: 4.3, y: 5.2 },
+    { x: 2.6, y: 4.2 }, { x: 3.9, y: 3.9 }, { x: 2.6, y: 2.8 },
+    { x: 6.4, y: 2.2 }, { x: 1.45, y: 2 }, { x: 0.65, y: 1.5 },
+    { x: 3.95, y: 0.7 }, { x: 7.55, y: 0.75 }]) {
+    assert.equal(RoomMap.isActivityPoint(point), true);
+  }
+  assert.equal(RoomMap.isActivityPoint({ x: 4.4, y: 3.8 }), false, 'diagonal obstacle boundary');
+  assert.equal(RoomMap.isActivityPoint({ x: 1.5, y: 6.45 }), true, 'expanded upper-left edge');
+  assert.equal(RoomMap.isActivityPoint({ x: 3.7, y: 2.45 }), false, 'furniture notch');
+  assert.equal(RoomMap.isActivityPoint({ x: 8.2, y: 0.35 }), false, 'lower-right notch');
+  assert.equal(RoomMap.isActivityPoint({ x: 7, y: 4 }), false);
+  assert.equal(PhoneApi.autonomyMessage('goal_unreachable', 'No traversable route', '失败'),
+    '目的地不可达，请确认所在区域、通道和障碍物');
+  assert.equal(PhoneApi.autonomyMessage(undefined, 'Unknown English error', '导航失败'), '导航失败');
+  const deviceActivity = path.resolve(__dirname, '../../AstraPlusCar-device/python/maps/room_activity.json');
+  if (fs.existsSync(deviceActivity)) {
+    assert.deepEqual(activity, JSON.parse(fs.readFileSync(deviceActivity, 'utf8')));
+  }
 }
 
 async function testAutonomyCancellation() {
@@ -664,7 +687,7 @@ async function testDirectMapNavigationAndSpeed() {
     api.calls.push(['auto-renew', id, speed]);
     return { operationId: id, kind: 'navigation', state: 'running' };
   };
-  api.stopAutonomy = async (_boot, id) => { api.calls.push(['auto-stop', id]); };
+  api.stopAutonomy = async (_boot, id, force) => { api.calls.push(['auto-stop', id, Boolean(force)]); };
   try {
     p.changeMapSpeed(30);
     await p.requestMapTarget({ x: 6, y: 3 });
@@ -677,13 +700,114 @@ async function testDirectMapNavigationAndSpeed() {
     await p.renewAutonomy(first, 'boot');
     assert.deepEqual(api.calls.at(-1), ['auto-renew', first, 0]);
     p.changeMapSpeed(80);
+    const beforeInvalid = api.calls.length;
     await p.requestMapTarget({ x: 7, y: 4 });
+    assert.equal(api.calls.length, beforeInvalid, 'invalid targets must not stop or replace a running task');
+    await p.requestMapTarget({ x: 2.5, y: 2.8 });
     const second = p.autonomyId;
     assert.notEqual(first, second);
     assert.deepEqual(api.calls.slice(-3), [
-      ['auto-stop', first], ['auto-start', second, 7, 4, 80], ['auto-renew', second, 80]
+      ['auto-stop', first, false], ['auto-start', second, 2.5, 2.8, 80], ['auto-renew', second, 80]
     ]);
   } finally { await p.stopAutonomy(); }
+}
+
+async function testOfflineEmergencyStopConfirmation() {
+  const api = withConnection(apiMock());
+  const p = page(api);
+  p.bootId = 'boot';
+  p.autonomyId = 'ongoing';
+  p.autonomyKind = 'navigation';
+  p.navigationRunning = true;
+  p.connected = false;
+  p.connectionWanted = true;
+  const pending = deferred();
+  api.stopAutonomy = async (_boot, id, force, stopId) => {
+    api.calls.push(['force', id, force, stopId]);
+    return pending.promise;
+  };
+  p.stopMap();
+  await delay(0);
+  assert.equal(p.pendingNavStop, true);
+  assert.match(p.autonomyMessage, /待确认/);
+  const stopId = p.pendingStopId;
+  assert.ok(stopId);
+  assert.equal(api.calls.filter(c => c[0] === 'force').length, 0);
+  p.connected = true;
+  const status = {
+    bootId: 'boot', controlEpoch: 0, mode: 'phone', speed: 80, moving: true, controlBusy: true,
+    camera: { status: 'live', frame_time: null, age_ms: 0 },
+    lidar: { status: 'scanning', health: 'OK', points: 100, age_seconds: 0 },
+    autonomy: { operationId: 'ongoing', kind: 'navigation', state: 'running', targetSpeed: 80 }
+  };
+  p.applyStatus(status);
+  assert.equal(p.pendingNavStop, true);
+  assert.equal(api.calls.filter(c => c[0] === 'force').at(-1)[3], stopId);
+  p.applyStatus(status);
+  assert.equal(api.calls.filter(c => c[0] === 'force').length, 1);
+  pending.resolve({ operationId: 'ongoing', kind: 'navigation', state: 'stopped', controlEpoch: 1 });
+  await delay(0);
+  assert.equal(p.pendingNavStop, false);
+  assert.equal(p.controlEpoch, 1);
+  assert.equal(p.autonomyMessage, '已停止');
+  p.applyStatus(status);
+  assert.equal(p.navigationRunning, false, 'pre-stop status cannot reattach an obsolete task');
+  if (p.reconnectTimer >= 0) { clearTimeout(p.reconnectTimer); p.reconnectTimer = -1; }
+}
+
+async function testPersistentNavigationAcrossWlanDrop() {
+  const api = withConnection(apiMock());
+  const p = page(api);
+  p.bootId = 'boot';
+  p.mapPageActive = true;
+  p.connectionWanted = true;
+  p.mapPose = { x: 5, y: 2, yaw: 0, age_ms: 0 };
+  p.mapPoseReceivedAt = Date.now();
+  api.startAutonomy = async (_boot, id, kind, _map, goal) => ({
+    operationId: id, kind, state: 'running', goal, path: [{ x: 5, y: 2 }, goal]
+  });
+  api.renewAutonomy = async () => { throw new Error('wlan dropped'); };
+  api.stopAutonomy = async (_boot, id, force) => { api.calls.push(['auto-stop', id, Boolean(force)]); };
+  await p.requestMapTarget({ x: 6, y: 3 });
+  const navId = p.autonomyId;
+  assert.ok(navId);
+  assert.equal(p.navigationRunning, true, 'navigation runs even if renew fails');
+  assert.equal(p.mapPath.length, 2);
+  // WLAN drop must NOT send autonomy/stop and must preserve goal.
+  p.connectionLost('wlan lost');
+  await p.connectionCleanup;
+  assert.equal(api.calls.filter(c => c[0] === 'auto-stop').length, 0, 'WLAN drop must not stop navigation');
+  assert.deepEqual(p.mapGoal, { x: 6, y: 3 });
+  assert.equal(p.connectionWanted, true);
+  // Reconnect and re-attach from status with route & obstacle boxes.
+  p.connected = true;
+  p.applyStatus({
+    bootId: 'boot', mode: 'phone', speed: 80, moving: true, controlBusy: true,
+    camera: { status: 'live', frame_time: null, age_ms: 20 },
+    lidar: { status: 'scanning', health: 'OK', points: 100, nearest_mm: 500, front_nearest_mm: 500 },
+    map: {
+      mapId: RoomMap.id,
+      pose: { x: 5.4, y: 2.3, yaw: 0.5, age_ms: 50 },
+      obstacles: [{ minX: 5.7, minY: 2.4, maxX: 5.9, maxY: 2.6 }]
+    },
+    autonomy: {
+      operationId: navId, kind: 'navigation', state: 'running',
+      goal: { x: 6, y: 3 },
+      path: [{ x: 5.4, y: 2.3 }, { x: 5.6, y: 2.9 }, { x: 6, y: 3 }]
+    }
+  });
+  assert.equal(p.autonomyId, navId);
+  assert.equal(p.navigationRunning, true);
+  assert.equal(p.mapPath.length, 3);
+  assert.equal(p.mapObstacles.length, 1);
+  // Explicit stop sends force=true.
+  p.stopMap();
+  await delay(0);
+  assert.deepEqual(api.calls.at(-1), ['auto-stop', navId, true]);
+  assert.equal(p.navigationRunning, false);
+  assert.equal(p.mapPath.length, 0);
+  if (p.reconnectTimer >= 0) { clearTimeout(p.reconnectTimer); p.reconnectTimer = -1; }
+  if (p.autonomyTimer >= 0) { clearInterval(p.autonomyTimer); p.autonomyTimer = -1; }
 }
 
 async function testCameraSwitchInvalidatesOldStream() {
@@ -706,6 +830,151 @@ async function testCameraSwitchInvalidatesOldStream() {
   assert.equal(p.previewReady, true);
 }
 
+async function testModeSwitchSafety() {
+  const api = apiMock();
+  const p = page(api);
+  api.startAutonomy = async (_boot, id, kind) => ({ operationId: id, kind, state: 'armed' });
+  api.renewAutonomy = async (_boot, id, _speed) => ({ operationId: id, kind: p.autonomyKind, state: 'running' });
+  api.stopAutonomy = async (_boot, id) => { api.calls.push(['auto-stop', id]); };
+  p.bootId = 'boot';
+  p.modelReady = true;
+  p.pageStack = { size: () => 0 };
+  p.voiceRecognition = { stop: () => {}, discardPending: () => {}, start: async () => {} };
+  p.tabsController = { changeIndex: () => {} };
+
+  // Default mode is Drive (index 2: 0 建模, 1 地图, 2 驾驶, 3 语音, 4 巡检).
+  assert.equal(p.activeMode, 2);
+
+  // Switching Drive (2) -> Map (1) stops manual motion and enters map mode.
+  await p.beginAction('w', true);
+  assert.equal(p.activeKey, 'w');
+  await p.selectMode(1);
+  assert.equal(p.activeMode, 1);
+  assert.equal(p.mapPageActive, true);
+  assert.equal(p.activeKey, '');
+  assert.ok(api.calls.some(c => c[0] === 'stop'));
+
+  // Switching Map (1) -> Patrol (4) stops active navigation without auto-starting patrol.
+  p.mapPose = { x: 5, y: 2, yaw: 0, age_ms: 0 };
+  p.mapPoseReceivedAt = Date.now();
+  await p.requestMapTarget({ x: 6, y: 3 });
+  const navId = p.autonomyId;
+  assert.ok(navId);
+  await p.selectMode(4);
+  assert.equal(p.activeMode, 4);
+  assert.equal(p.mapPageActive, false);
+  assert.equal(p.patrolMode, false, 'entering patrol tab must not auto-drive the vehicle');
+  assert.equal(p.autonomyId, '');
+  assert.ok(api.calls.some(c => c[0] === 'auto-stop' && c[1] === navId));
+
+  // Starting patrol and pressing Back stops patrol and returns to Drive mode (2).
+  await p.togglePatrol();
+  const patrolId = p.autonomyId;
+  assert.equal(p.patrolMode, true);
+  assert.equal(p.onBackPress(), true);
+  await delay(0);
+  assert.equal(p.activeMode, 2);
+  assert.equal(p.patrolMode, false);
+  assert.ok(api.calls.some(c => c[0] === 'auto-stop' && c[1] === patrolId));
+  assert.equal(p.onBackPress(), false, 'ordinary back navigation is preserved on Drive mode');
+
+  // Entering Voice mode (3) without connection keeps standby state and Back returns to Drive (2).
+  p.connected = false;
+  await p.selectMode(3);
+  assert.equal(p.activeMode, 3);
+  assert.equal(p.voiceMode, false);
+  assert.equal(p.onBackPress(), true);
+  assert.equal(p.activeMode, 2);
+
+  // Connected Voice mode (3): toggleVoiceListening pauses and resumes mic WITHOUT leaving Voice mode.
+  p.connected = true;
+  p.previewReady = true;
+  await p.selectMode(3);
+  assert.equal(p.activeMode, 3);
+  assert.equal(p.voiceMode, true);
+  await p.toggleVoiceListening();
+  assert.equal(p.activeMode, 3, 'pausing microphone must stay on Voice mode');
+  assert.equal(p.voiceMode, false);
+  assert.equal(p.voiceListening, false);
+  await p.toggleVoiceListening();
+  assert.equal(p.activeMode, 3);
+  assert.equal(p.voiceMode, true);
+
+  // Switching Voice (3) / Drive (2) -> Modeling (0) stops voice and manual motion; Back returns to Drive (2).
+  await p.selectMode(0);
+  assert.equal(p.activeMode, 0);
+  assert.equal(p.voiceMode, false);
+  await p.selectMode(2);
+  await p.beginAction('w', true);
+  assert.equal(p.activeKey, 'w');
+  await p.selectMode(0);
+  assert.equal(p.activeMode, 0);
+  assert.equal(p.activeKey, '');
+  assert.equal(p.onBackPress(), true);
+  await delay(0);
+  assert.equal(p.activeMode, 2);
+}
+
+function testMapAdaptiveLayout() {
+  const aspect = RoomMap.width / RoomMap.height;
+  const viewports = [
+    ['MatePad 16:10', 560, 520, MapLayout.DEFAULT_METRICS],
+    ['MatePad 16:10 large', 690, 660, MapLayout.DEFAULT_METRICS],
+    ['MatePad 3:2', 600, 630, MapLayout.DEFAULT_METRICS],
+    ['Phone 20:9', 500, 315, MapLayout.DEFAULT_METRICS],
+    ['Phone 19.5:9', 450, 290, MapLayout.DEFAULT_METRICS],
+    ['Foldable unfolded', 420, 560, MapLayout.DEFAULT_METRICS],
+    ['Ultrawide', 720, 350, MapLayout.DEFAULT_METRICS],
+    ['Narrow split', 300, 520, MapLayout.DEFAULT_METRICS],
+    ['MatePad 16:10 1.3x font', 560, 520, {
+      cardHudHeight: 134,
+      barHudHeight: 96,
+      horizLegendWidth: 350,
+      horizLegendHeight: 38,
+      vertLegendWidth: 126,
+      vertLegendHeight: 148
+    }]
+  ];
+  const inside = (rect, w, h) =>
+    rect.width > 0 && rect.height > 0 &&
+    rect.left >= -0.01 && rect.top >= -0.01 &&
+    rect.left + rect.width <= w + 0.01 &&
+    rect.top + rect.height <= h + 0.01;
+  for (const [label, w, h, metrics] of viewports) {
+    const res = MapLayout.solveLandscape(w, h, metrics);
+    assert.equal(res.collisionFree, true, `${label}: expected collisionFree`);
+    assert.ok(res.map.width > 0 && res.map.height > 0, `${label}: non-empty map`);
+    assert.ok(Math.abs(res.map.width / res.map.height - aspect) < 1e-6, `${label}: exact aspect ratio`);
+    assert.ok(inside(res.map, w, h), `${label}: map inside card`);
+    assert.ok(inside(res.hud, w, h), `${label}: hud inside card`);
+    assert.ok(inside(res.legend, w, h), `${label}: legend inside card`);
+    assert.equal(MapLayout.rectsOverlap(res.hud, res.legend, 7.9), false, `${label}: hud/legend separated`);
+    assert.equal(MapLayout.rectOverlapsActivity(res.hud, res.map, 7.9), false, `${label}: hud avoids activity`);
+    assert.equal(MapLayout.rectOverlapsActivity(res.legend, res.map, 7.9), false, `${label}: legend avoids activity`);
+  }
+  const tablet = MapLayout.solveLandscape(560, 520);
+  assert.ok(tablet.map.width >= 540, `tablet landscape map should auto-scale to >=540 vp, got ${tablet.map.width}`);
+
+  const tiny = MapLayout.solveLandscape(220, 180);
+  assert.ok(Number.isFinite(tiny.map.width) && Number.isFinite(tiny.map.height) && tiny.map.width > 0);
+  assert.ok(Number.isFinite(tiny.hud.left) && Number.isFinite(tiny.legend.left));
+
+  for (const [pw, ph] of [[360, 280], [600, 450]]) {
+    const port = MapLayout.solvePortrait(pw, ph);
+    assert.equal(port.collisionFree, true);
+    assert.ok(Math.abs(port.map.width / port.map.height - aspect) < 1e-6);
+    assert.ok(Math.abs(port.map.left - (pw - port.map.width) / 2) < 1e-6);
+    assert.ok(Math.abs(port.map.top - (ph - port.map.height) / 2) < 1e-6);
+  }
+
+  const box = { left: 10, top: 20, width: 100, height: 50 };
+  assert.equal(MapLayout.containsPoint(box, 10, 20), true);
+  assert.equal(MapLayout.containsPoint(box, 110, 70), true);
+  assert.equal(MapLayout.containsPoint(box, 9.9, 25), false);
+  assert.equal(MapLayout.containsPoint(box, 50, 70.1), false);
+  assert.equal(MapLayout.containsPoint({ left: 0, top: 0, width: 0, height: 0 }, 0, 0), false);
+}
+
 (async () => {
   testParser();
   testLandscapeMapping();
@@ -725,8 +994,12 @@ async function testCameraSwitchInvalidatesOldStream() {
   await testLateStatusCannotAffectNewConnection();
   await testCancelWhileBinding();
   testMapCalibration();
+  testMapAdaptiveLayout();
   await testAutonomyCancellation();
   await testDirectMapNavigationAndSpeed();
+  await testPersistentNavigationAcrossWlanDrop();
+  await testOfflineEmergencyStopConfirmation();
   await testCameraSwitchInvalidatesOldStream();
-  console.log('MJPEG parser, landscape mapping/gesture release, radar readings/transition haptics, LAN binding, control timing and safe stream recovery: OK');
+  await testModeSwitchSafety();
+  console.log('MJPEG parser, landscape mapping/gesture release, radar readings/transition haptics, LAN binding, control timing, mode switching and safe stream recovery: OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

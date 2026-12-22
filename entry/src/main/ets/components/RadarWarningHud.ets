@@ -69,12 +69,12 @@ export struct RadarWarningHud {
   private captionX(sector: number): number {
     if (sector === 0) { return (this.pictureWidth - this.captionWidth()) / 2; }
     if (sector === 1) {
-      return Math.min(this.pictureWidth - this.captionWidth() - 8, this.ringLeft() + this.ringWidth + 2);
+      return Math.min(this.pictureWidth - this.captionWidth() - 4, this.ringLeft() + this.ringWidth + 2);
     }
-    return Math.max(8, this.ringLeft() - this.captionWidth() - 2);
+    return Math.max(4, this.ringLeft() - this.captionWidth() - 2);
   }
 
-  private captionWidth(): number { return Math.min(90, this.pictureWidth * 0.22); }
+  private captionWidth(): number { return Math.min(92, Math.max(72, this.pictureWidth * 0.26)); }
 
   private captionY(sector: number): number {
     if (sector === 0) { return this.ringTop() - 22; }
@@ -86,7 +86,7 @@ export struct RadarWarningHud {
   @Builder
   private DistanceCaption(label: string, sector: number) {
     Text(`${label} ${RadarPresentation.distanceText(this.distance(sector), this.scanning)}`)
-      .width(this.captionWidth()).fontSize(11).fontWeight(FontWeight.Bold).textAlign(TextAlign.Center)
+      .width(this.captionWidth()).fontSize(this.pictureWidth < 340 ? 10 : 11).fontWeight(FontWeight.Bold).textAlign(TextAlign.Center)
       .fontColor(this.ribbonColor(this.distance(sector))).maxLines(1)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
       .position({ x: this.captionX(sector), y: this.captionY(sector) })
