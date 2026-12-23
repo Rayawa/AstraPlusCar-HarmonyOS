@@ -465,7 +465,7 @@ async function testStreamRecoveryNeverResumesMotion() {
   const oldSession = p.sessionId;
   failure('test video stall');
   assert.deepEqual(previews[0], ['http://car/api/v1/camera/stream.mjpg', true],
-    'the first connection already uses overlapping MJPEG segments');
+    'the first connection still uses bounded MJPEG segments');
   assert.equal(p.activeKey, '');
   assert.equal(p.pressedKey, '');
   assert.equal(p.previewReady, false);
@@ -712,6 +712,97 @@ async function testDirectMapNavigationAndSpeed() {
   } finally { await p.stopAutonomy(); }
 }
 
+async function testLocalizationReset() {
+  const api = apiMock();
+  const p = page(api);
+  p.bootId = 'boot';
+  const oldPose = { x: 5.5, y: 2.5, yaw: 0, age_ms: 0 };
+  const state = { bootId: 'boot', controlEpoch: 0, mode: 'phone', speed: 40,
+    moving: false, controlBusy: false, camera: { status: 'live' },
+    lidar: { status: 'scanning', health: 'OK', points: 100, age_seconds: 0 },
+    map: { mapId: RoomMap.id, pose: oldPose, localizationResetAvailable: true } };
+  p.applyStatus(state);
+  const pending = deferred();
+  api.resetLocalization = async (boot, epoch, hint) => {
+    api.calls.push(['reset', boot, epoch, hint]);
+    return pending.promise;
+  };
+  p.pollStatus = async () => {};
+  p.selectLocalizationHint();
+  assert.equal(p.localizationPicking, true);
+  p.selectLocalizationHint();
+  assert.equal(api.calls.length, 0, 'selection requires a point and confirmation');
+  const hint = { x: 5.4, y: 2.2 };
+  p.localizationHint = hint;
+  p.selectLocalizationHint();
+  await delay(0);
+  assert.deepEqual(api.calls, [['reset', 'boot', 0, hint]]);
+  assert.equal(p.mapPose, null);
+  p.applyStatus(state);
+  assert.equal(p.mapPose, null, 'hide old pose during request');
+  pending.resolve({ reset: true, controlEpoch: 1 });
+  await delay(0);
+  p.applyStatus(state);
+  assert.equal(p.mapPose, null, 'discard status from before reset');
+  const measured = { x: 5.8, y: 2.5, yaw: -2.1, age_ms: 0 };
+  p.applyStatus({ ...state, controlEpoch: 1, map: { ...state.map, pose: measured } });
+  assert.deepEqual(p.mapPose, measured, 'display scan-matched pose and heading');
+  assert.equal(p.localizationResetMessage, '');
+  p.applyStatus({ ...state, controlEpoch: 1, controlBusy: true });
+  assert.equal(p.canResetLocalization(), false);
+
+  // If controlEpoch updates while stopCurrent() is awaiting, send the fresh epoch.
+  p.applyStatus({ ...state, controlEpoch: 1, controlBusy: false });
+  const stopDeferred = deferred();
+  const oldStopCurrent = p.stopCurrent.bind(p);
+  p.stopCurrent = async () => {
+    await stopDeferred.promise;
+    return true;
+  };
+  api.calls.length = 0;
+  const resetPromise = p.resetLocalization();
+  await delay(0);
+  p.applyStatus({ ...state, controlEpoch: 2, controlBusy: false });
+  stopDeferred.resolve(true);
+  await resetPromise;
+  assert.deepEqual(api.calls, [['reset', 'boot', 2, undefined]]);
+  p.stopCurrent = oldStopCurrent;
+
+  // Surface server error details instead of swallowing them.
+  p.applyStatus({ ...state, controlEpoch: 2, controlBusy: false });
+  api.resetLocalization = async () => { throw new Error('所选定位位置无效或超出地图范围'); };
+  await p.resetLocalization({ x: 99, y: 99 });
+  assert.equal(p.localizationResetMessage, '所选定位位置无效或超出地图范围');
+  p.selectLocalizationHint();
+  assert.equal(p.localizationResetMessage, '', 'entering picking clears stale error message');
+}
+
+async function testAutonomyLingerWarningAndBlockToast() {
+  const blockedMsg = '附近持续受阻超过30秒（可能存在实际障碍或地图误差），已自动停止导航';
+  assert.equal(PhoneApi.autonomyMessage('path_blocked', blockedMsg, '导航失败'), blockedMsg);
+  assert.equal(PhoneApi.autonomyMessage('navigation_stuck', undefined, '导航失败'), '小车长时间徘徊无法脱困，已自动停止导航');
+  const toasts = [];
+  const api = apiMock();
+  const p = page(api);
+  p.showConnectionToast = (message, duration = 2000) => { toasts.push([message, duration]); };
+  const base = {
+    bootId: 'boot', mode: 'phone', speed: 80, moving: true, controlBusy: true,
+    camera: { status: 'live' }, lidar: { status: 'scanning', health: 'OK', points: 100, age_seconds: 0 },
+    map: { mapId: RoomMap.id, pose: { x: 5.5, y: 2.5, yaw: 0, age_ms: 0 } }
+  };
+  const warnMsg = '局部受阻，正在持续尝试绕行脱困';
+  p.applyStatus({ ...base, autonomy: { operationId: 'nav-warn', kind: 'navigation', state: 'running', message: warnMsg } });
+  p.applyStatus({ ...base, autonomy: { operationId: 'nav-warn', kind: 'navigation', state: 'running', message: warnMsg } });
+  assert.deepEqual(toasts, [[warnMsg, 2500]], 'linger warning toasts once across repeated polls');
+  api.renewAutonomy = async () => ({
+    operationId: 'nav-warn', kind: 'navigation', state: 'failed', code: 'path_blocked', message: blockedMsg
+  });
+  await p.renewAutonomy('nav-warn', 'boot');
+  p.applyStatus({ ...base, autonomy: { operationId: 'nav-warn', kind: 'navigation', state: 'failed', code: 'path_blocked', message: blockedMsg } });
+  assert.equal(p.autonomyMessage, blockedMsg);
+  assert.deepEqual(toasts, [[warnMsg, 2500], [blockedMsg, 3500]], 'terminal blockage toasts once with 3500ms duration');
+}
+
 async function testOfflineEmergencyStopConfirmation() {
   const api = withConnection(apiMock());
   const p = page(api);
@@ -800,6 +891,24 @@ async function testPersistentNavigationAcrossWlanDrop() {
   assert.equal(p.navigationRunning, true);
   assert.equal(p.mapPath.length, 3);
   assert.equal(p.mapObstacles.length, 1);
+  const oldPath = p.mapPath, oldObstacles = p.mapObstacles;
+  const status = {
+    bootId: 'boot', mode: 'phone', speed: 80, moving: true, controlBusy: true,
+    camera: { status: 'live', frame_time: null, age_ms: 20 },
+    lidar: { status: 'scanning', health: 'OK', points: 100, nearest_mm: 500, front_nearest_mm: 500 },
+    map: { mapId: RoomMap.id, pose: { x: 5.4, y: 2.3, yaw: 0.5, age_ms: 50 },
+      obstacles: [{ minX: 5.7, minY: 2.4, maxX: 5.9, maxY: 2.6 }] },
+    autonomy: { operationId: navId, kind: 'navigation', state: 'running', pathRevision: 1,
+      goal: { x: 6, y: 3 }, path: [{ x: 5.4, y: 2.3 }, { x: 5.6, y: 2.9 }, { x: 6, y: 3 }] }
+  };
+  p.applyStatus(status);
+  assert.equal(p.mapPath, oldPath, 'identical route retains its observed array');
+  assert.equal(p.mapObstacles, oldObstacles, 'identical obstacles retain their observed array');
+  status.autonomy.path = [{ x: 5.45, y: 2.3 }, ...status.autonomy.path.slice(1)];
+  status.map.obstacles = [];
+  p.applyStatus(status);
+  assert.equal(p.mapPath[0].x, 5.45, 'the live route start updates even with the same path revision');
+  assert.equal(p.mapObstacles.length, 0, 'cleared obstacles disappear immediately');
   // Explicit stop sends force=true.
   p.stopMap();
   await delay(0);
@@ -997,6 +1106,8 @@ function testMapAdaptiveLayout() {
   testMapAdaptiveLayout();
   await testAutonomyCancellation();
   await testDirectMapNavigationAndSpeed();
+  await testLocalizationReset();
+  await testAutonomyLingerWarningAndBlockToast();
   await testPersistentNavigationAcrossWlanDrop();
   await testOfflineEmergencyStopConfirmation();
   await testCameraSwitchInvalidatesOldStream();

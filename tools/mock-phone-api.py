@@ -41,6 +41,7 @@ STOPPED = set()
 POSE = {"x": 5.5, "y": 2.5, "yaw": 0.0, "age_ms": 0}
 SPEED = 40
 CONTROL_EPOCH = 0
+LOCALIZATION_READY_AT = 0.0
 STOP_RESULTS = {}
 CAPTURES = {}
 
@@ -114,7 +115,8 @@ class Handler(BaseHTTPRequestHandler):
                 status = dict(bootId=BOOT, controlEpoch=CONTROL_EPOCH, mode="phone", speed=OP.get("speed", SPEED),
                               moving=OP.get("state") == "running" and OP.get("speed", 40) > 0, controlBusy=OP.get("state") in ("armed", "running"),
                               camera=camera, cameras={source: camera for source in SOURCES},
-                              modelReady=True, map={"mapId": MAP_ID, "pose": dict(POSE), "obstacles": []},
+                              modelReady=True, map={"mapId": MAP_ID, "pose": dict(POSE) if time.monotonic() >= LOCALIZATION_READY_AT else None,
+                                                    "obstacles": [], "localizationResetAvailable": True},
                               lidar=dict(status="scanning", health="OK", points=360,
                                          nearest_mm=900, front_nearest_mm=1200,
                                          sector_90_mm=1100, sector_270_mm=900, age_seconds=0))
@@ -158,12 +160,22 @@ class Handler(BaseHTTPRequestHandler):
             self.error("unsupported GET", 404)
 
     def do_POST(self):
-        global SPEED, CONTROL_EPOCH
+        global SPEED, CONTROL_EPOCH, LOCALIZATION_READY_AT
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         path = urlsplit(self.path).path
         with LOCK:
             expire()
-            if path.startswith("/api/v1/autonomy/"):
+            if path == "/api/v1/localization/reset":
+                if body.get("bootId") != BOOT or body.get("controlEpoch") != CONTROL_EPOCH:
+                    self.error("invalid boot or control epoch")
+                    return
+                if OP:
+                    STOPPED.add(OP["operationId"])
+                    OP["state"] = "stopped"
+                CONTROL_EPOCH += 1
+                LOCALIZATION_READY_AT = time.monotonic() + 2.0
+                self.reply(dict(reset=True, controlEpoch=CONTROL_EPOCH))
+            elif path.startswith("/api/v1/autonomy/"):
                 identifier = body.get("operationId")
                 if path.endswith("/stop") and body.get("force") is True:
                     stop_id = body.get("stopId")
@@ -200,6 +212,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.error("invalid speed", 400)
                     return
                 if path.endswith("/start"):
+                    if time.monotonic() < LOCALIZATION_READY_AT:
+                        self.error("localization unavailable", 503)
+                        return
                     if OP.get("state") in ("armed", "running"):
                         self.error("operation busy")
                         return

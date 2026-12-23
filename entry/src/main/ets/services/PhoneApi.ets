@@ -57,6 +57,12 @@ export interface PhoneMap {
   pose: MapPose | null;
   obstacles?: MapObstacle[];
   localizationQuality?: string;
+  localizationResetAvailable?: boolean;
+}
+
+export interface PhoneLocalizationReset {
+  reset: boolean;
+  controlEpoch: number;
 }
 
 export interface PhoneAutonomy {
@@ -146,6 +152,7 @@ interface RequestBody {
   kind?: string;
   mapId?: string;
   goal?: MapPoint;
+  positionHint?: MapPoint;
   force?: boolean;
   controlEpoch?: number;
   stopId?: string;
@@ -213,13 +220,23 @@ export class PhoneApi {
     return await this.request<PhoneStatus>('/api/v1/status', http.RequestMethod.GET);
   }
 
+  async resetLocalization(bootId: string, controlEpoch: number, positionHint?: MapPoint): Promise<PhoneLocalizationReset> {
+    const body: RequestBody = positionHint !== undefined ?
+      { bootId: bootId, controlEpoch: controlEpoch, positionHint: positionHint } :
+      { bootId: bootId, controlEpoch: controlEpoch };
+    return await this.request<PhoneLocalizationReset>('/api/v1/localization/reset', http.RequestMethod.POST, body);
+  }
+
   static autonomyMessage(code: string | undefined, message: string | undefined, fallback: string): string {
     switch (code) {
       case 'goal_unreachable': return '目的地不可达，请确认所在区域、通道和障碍物';
       case 'invalid_goal': return '目的地坐标无效，请重新选择';
       case 'map_mismatch': return '车端地图版本不一致';
       case 'unsafe_position': return '当前位置不在车端安全通行区域';
-      case 'path_blocked': return '前方路线被阻挡，已停止导航';
+      case 'path_blocked':
+        return message && /[\u4e00-\u9fff]/.test(message) ? message : '前方存在障碍或地图误差，徘徊超时已停止导航';
+      case 'navigation_stuck':
+        return message && /[\u4e00-\u9fff]/.test(message) ? message : '小车长时间徘徊无法脱困，已自动停止导航';
       case 'obstacle_or_sensor_unavailable': return '检测到障碍物或安全传感器不可用，已停止';
       case 'scan_unavailable': return '雷达扫描不可用';
       case 'localization_unavailable': return '定位不可用，请等待定位恢复';
@@ -237,6 +254,9 @@ export class PhoneApi {
       case 'invalid_operation':
       case 'invalid_kind':
       case 'invalid_patrol': return '自动任务参数无效';
+      case 'invalid_pose': return '所选定位位置无效或超出地图范围';
+      case 'stale_request': return '请求等待超时，请重试';
+      case 'control_timeout': return '车端控制响应超时，请重试';
       default: return message && /[\u4e00-\u9fff]/.test(message) ? message : fallback;
     }
   }
@@ -339,9 +359,13 @@ export class PhoneApi {
       const value = JSON.parse(response.result.toString()) as T;
       if (response.responseCode < 200 || response.responseCode >= 300) {
         const serverError = JSON.parse(response.result.toString()) as ServerError;
-        throw new Error(path.startsWith('/api/v1/autonomy/') ?
-          PhoneApi.autonomyMessage(serverError.code, serverError.message, '车端自动任务请求失败') :
-          (serverError.message ?? serverError.code ?? `HTTP ${response.responseCode}`));
+        if (path.startsWith('/api/v1/autonomy/')) {
+          throw new Error(PhoneApi.autonomyMessage(serverError.code, serverError.message, '车端自动任务请求失败'));
+        }
+        if (path.startsWith('/api/v1/localization/')) {
+          throw new Error(PhoneApi.autonomyMessage(serverError.code, serverError.message, '重新定位请求失败'));
+        }
+        throw new Error(serverError.message ?? serverError.code ?? `HTTP ${response.responseCode}`);
       }
       return value;
     } catch (error) {

@@ -57,6 +57,8 @@ y = (1014 - v) / 148
 
 `map.pose` 为 null 表示未定位；非空必须包含有限的 x、y、yaw、age_ms。定位数据年龄大于 1500 ms 或超出图片范围时，App 隐藏车标并禁止开始新的导航，现有任务由车端安全停等、局部恢复定位。App 展示车端规划路线；车端负责判断目标和路径是否可通行。
 
+「连接小车」页面并排监看双摄，下方地图显示当前定位及朝向。当 `map.localizationResetAvailable` 为 true、雷达就绪且底盘空闲时，可通过 `POST /api/v1/localization/reset` 发送 `bootId` 和 `controlEpoch` 触发全局重新定位。选择「地图选点」后点击地图，再确认选点，请求体额外包含米制 `positionHint: {x, y}`。车端在该点周围 1 米内搜索位置及完整朝向范围，按扫描匹配算法确认新位姿。响应 `reset: true` 和新的 `controlEpoch` 仅确认重置请求已执行，App 清除原车标并等待后续 `map.pose` 更新。选点仅用于定位先验，点击此地图不会发起导航。
+
 ## 3. 自动任务接口
 
 地图导航和巡检共用以下 HTTP POST 接口（JSON 请求体/响应体）。每个任务绑定当次 `bootId` 和 App 生成的独立 `operationId`。两种任务互斥，手动、语音运动与车端自动任务也必须互斥。

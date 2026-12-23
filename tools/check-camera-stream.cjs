@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.join(__dirname, '../entry/src/main/ets/servi
 const output = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS }
 }).outputText;
-const settle = async () => { for (let i = 0; i < 12; i++) { await Promise.resolve(); } };
+const settle = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); } };
 const jpeg = id => Uint8Array.from([255, 216, id, 255, 217]).buffer;
 const parserOutput = ts.transpileModule(fs.readFileSync(path.join(__dirname,
   '../entry/src/main/ets/services/MjpegParser.ets'), 'utf8'), {
@@ -73,7 +73,8 @@ function setup() {
     now = end;
     await settle();
   };
-  const start = (shortFrames = true) => camera.start('http://car/frame.jpg',
+  const start = (shortFrames = true, fps = 30, framesPerSegment = 12) => camera.start(
+    `http://car/stream.mjpg?fps=${fps}&frames=${framesPerSegment}`,
     frame => frames.push(frame.id), () => {}, message => failures.push(message), shortFrames);
   return { camera, requests, frames, failures, tick, start };
 }
@@ -87,20 +88,61 @@ const emit = (request, id) => request.task.handlers.dataReceive?.(part(id));
   assert.equal(partial.sequence, 20, 'an incomplete later part cannot change the completed frame sequence');
   assert.equal(new Uint8Array(partial.push(next.slice(next.length - 5).buffer))[2], 30);
   assert.equal(partial.sequence, 30);
+  assert.equal(partial.completedParts, 2);
+  const bulk = new Parser();
+  const body = Buffer.alloc(650000, 9);
+  const header = Buffer.from(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${body.length}\r\n\r\n`);
+  const wire = Buffer.concat([header, body, Buffer.from('\r\n')]);
+  assert.equal(bulk.push(Uint8Array.from(Buffer.concat([wire, wire])).buffer).byteLength, body.length,
+    'multiple valid large JPEGs in one callback do not exceed the individual frame limit');
+  assert.equal(bulk.completedParts, 2);
+  const ownership = new Parser();
+  const retained = ownership.push(part(42));
+  ownership.push(part(43));
+  assert.equal(new Uint8Array(retained)[2], 42, 'decoding retains exclusive ownership of the published buffer');
+  // Both rates retain one healthy segment until near its normal boundary.
+  for (const [fps, limit] of [[30, 12], [15, 6]]) {
+    const healthy = setup();
+    healthy.start(true, fps, limit);
+    for (let id = 1; id <= limit - 2; id++) {
+      emit(healthy.requests[0], id);
+      await healthy.tick(1000 / fps);
+      if (id < limit - 3) {
+        assert.equal(healthy.requests.length, 1, 'healthy delivery uses one request until near the segment boundary');
+      }
+    }
+    emit(healthy.requests[0], limit - 1);
+    await settle();
+    assert.equal(healthy.requests.length, 2, 'prefetch near the expected segment boundary');
+    const late = healthy.requests[0].task.handlers.dataReceive;
+    emit(healthy.requests[1], limit - 1);
+    await settle();
+    assert.equal(healthy.requests[0].task.destroyed, false, 'duplicate cannot retire existing stream');
+    emit(healthy.requests[1], limit);
+    await settle();
+    assert.equal(healthy.requests[0].task.destroyed, true, 'successor retires old request on first new frame');
+    late(part(limit + 1));
+    await settle();
+    assert.equal(healthy.frames.length, limit, 'all unique frames decode at the requested cadence');
+    assert.equal(healthy.frames.at(-1), limit, 'late callbacks from retired requests are ignored');
+    healthy.camera.stop();
+  }
   const s = setup();
   s.start();
-  await s.tick(650);
-  assert.equal(s.requests.length, 3, 'at most three overlapping segments');
+  await s.tick(200);
+  assert.equal(s.requests.length, 2, 'a stalled request receives a bounded hedge');
+  const late = s.requests[0].task.handlers.dataReceive;
   emit(s.requests[1], 2);
   await settle();
   assert.deepEqual(s.frames, [2], 'a newer segment bypasses the stalled first segment');
-  emit(s.requests[0], 1);
+  late(part(1));
   await settle();
-  assert.deepEqual(s.frames, [2], 'overlapping older source frames are discarded');
-  emit(s.requests[0], 3);
+  assert.deepEqual(s.frames, [2], 'retired source frames are discarded');
+  emit(s.requests[1], 3);
   await settle();
-  assert.deepEqual(s.frames, [2, 3], 'source sequence governs freshness, independent of request order');
-  const late = s.requests[2].task.handlers.dataReceive;
+  assert.deepEqual(s.frames, [2, 3], 'newer source frames continue after handoff');
+  await s.tick(650);
+  assert.ok(s.requests.filter(r => !r.task.destroyed).length <= 2, 'overlap remains bounded during prolonged stall');
   s.camera.stop();
   assert.ok(s.requests.every(r => r.task.destroyed), 'stop cancels all segments');
   late(part(4));
@@ -108,6 +150,20 @@ const emit = (request, id) => request.task.handlers.dataReceive?.(part(id));
   await s.tick(3000);
   assert.deepEqual(s.frames, [2, 3]);
   assert.equal(s.failures.length, 0, 'stop cancels the watchdog and segment timers');
+  const burst = setup();
+  burst.start();
+  for (let id = 1; id <= 5; id++) { emit(burst.requests[0], id); }
+  await settle();
+  assert.deepEqual(burst.frames, [1, 4, 5], 'small bursts retain two recent JPEGs without a backlog');
+  burst.camera.stop();
+  const replacement = setup();
+  replacement.start();
+  emit(replacement.requests[0], 1);
+  replacement.start();
+  emit(replacement.requests.at(-1), 2);
+  await settle();
+  assert.deepEqual(replacement.frames, [2], 'fresh generation resumes decoding after the old task without another packet');
+  replacement.camera.stop();
   for (const mode of [true, false]) {
     const stalled = setup();
     stalled.start(mode);
@@ -118,7 +174,7 @@ const emit = (request, id) => request.task.handlers.dataReceive?.(part(id));
   const ended = setup();
   ended.start();
   ended.requests[0].task.handlers.dataEnd();
-  await ended.tick(300);
+  await ended.tick(100);
   assert.equal(ended.requests.length, 2, 'normal end continues with another segment');
   assert.equal(ended.failures.length, 0);
   ended.camera.stop();
@@ -133,12 +189,18 @@ const emit = (request, id) => request.task.handlers.dataReceive?.(part(id));
   assert.equal(frozen.failures.length, 1, 'a stopped camera triggers the watchdog despite received JPEGs');
   const slow = setup();
   slow.start();
-  await slow.tick(800);
-  emit(slow.requests[0], 1);
+  const old = slow.requests[0];
+  for (let id = 1; id <= 6; id++) {
+    emit(old, id);
+    await slow.tick(130);
+  }
+  assert.equal(old.task.destroyed, false, 'slow but progressing segment remains active until replacement or expiry');
+  emit(old, 7);
   await settle();
-  assert.equal(slow.frames.length, 0, 'expired segments cannot make old video look current');
-  await slow.tick(100);
-  assert.equal(slow.requests[0].task.destroyed, true, 'segment lifetime is bounded');
+  assert.deepEqual(slow.frames, [1, 2, 3, 4, 5, 6],
+    'segment exceeding the 750 ms freshness limit cannot make old video look current');
+  await slow.tick(140);
+  assert.equal(old.task.destroyed, true, 'segment lifetime is bounded');
   slow.camera.stop();
-  console.log('Segmented MJPEG overlap, source sequence, lifetime, cancellation and watchdog: OK');
+  console.log('Adaptive MJPEG, source sequence, lifetime, cancellation and watchdog: OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -7,23 +7,86 @@ import { Haptics } from '../services/Haptics';
 import { RadarWarningHud } from './RadarWarningHud';
 
 interface ObstacleRect {
+  key: string;
   left: number;
   top: number;
   width: number;
   height: number;
 }
 
+/** One tile observes only its own live image and HUD state. */
+@Component
+struct MapCameraPreview {
+  @Link frame: image.PixelMap | undefined;
+  @Prop source: string = 'astra';
+  @Prop connected: boolean = false;
+  @Prop live: boolean = false;
+  @Prop fps: number = 0;
+  @Prop lidarReady: boolean = false;
+  @Prop frontMm: number | null = null;
+  @Prop leftMm: number | null = null;
+  @Prop rightMm: number | null = null;
+  @State private camWidth: number = 320;
+  @State private camHeight: number = 180;
+
+  private label(): string { return this.source === 'astra' ? 'Astra Plus' : 'Orange Pi'; }
+
+  build() {
+    Stack({ alignContent: Alignment.BottomStart }) {
+      if (this.frame !== undefined && this.live) {
+        Image(this.frame).width('100%').height('100%').objectFit(ImageFit.Cover)
+          .draggable(false).hitTestBehavior(HitTestMode.None)
+      } else {
+        Column({ space: 6 }) {
+          SymbolGlyph($r('sys.symbol.camera_slash')).fontSize(28).fontColor(['#8C9CA8'])
+          Text(!this.connected ? '连接小车后显示实时画面' :
+            (this.live ? '等待实时画面' : '摄像头暂不可用'))
+            .fontSize(11).fontColor('#A5B4C1')
+        }.width('100%').height('100%').justifyContent(FlexAlign.Center)
+      }
+      RadarWarningHud({
+        scanning: this.lidarReady,
+        frontMm: this.frontMm,
+        leftMm: this.leftMm,
+        rightMm: this.rightMm,
+        pictureWidth: this.camWidth,
+        pictureHeight: this.camHeight,
+        ringWidth: Math.min(360, this.camWidth * 0.50)
+      })
+        .position({ x: 0, y: 0 })
+      Text(this.label() + ' · ' + this.fps.toFixed(0) + ' FPS')
+        .fontSize(10).fontWeight(FontWeight.Medium).fontColor(Color.White).maxLines(1)
+        .padding({ left: 8, right: 8, top: 5, bottom: 5 }).backgroundColor('#990B1622')
+        .borderRadius(10).border({ width: 0.5, color: '#33FFFFFF' })
+        .margin({ left: 8, bottom: 8 })
+    }.width('100%').height('100%').backgroundColor('#060B11').clip(true)
+      .onAreaChange((_old: Area, area: Area) => {
+        const w: number = Number(area.width);
+        const h: number = Number(area.height);
+        if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 &&
+          (Math.abs(w - this.camWidth) > 0.5 || Math.abs(h - this.camHeight) > 0.5)) {
+          this.camWidth = w;
+          this.camHeight = h;
+        }
+      })
+      .accessibilityGroup(true)
+      .accessibilityText(`${this.label()} 实时摄像头画面`)
+  }
+}
+
 /** Embeddable map navigation view shared by portrait HdsTabs and landscape unified HUD. */
 @Component
 export struct MapScreen {
   @Prop @Watch('recomputeLayout') landscape: boolean = false;
+  @Prop readOnly: boolean = false;
+  @Prop pickingLocation: boolean = false;
   @Prop connected: boolean = false;
   @Prop pose: MapPose | null = null;
   @Prop goal: MapPoint | null = null;
-  @Prop path: MapPoint[] = [];
+  @Prop @Watch('updateRouteGeometry') path: MapPoint[] = [];
   @Prop localPath: MapPoint[] = [];
   @Prop safetyWarning: string = '';
-  @Prop obstacles: MapObstacle[] = [];
+  @Prop @Watch('updateObstacleGeometry') obstacles: MapObstacle[] = [];
   @Prop running: boolean = false;
   @Prop busy: boolean = false;
   @Prop status: string = '';
@@ -49,10 +112,11 @@ export struct MapScreen {
   @State private viewHeight: number = 0;
   @State private landscapeWidth: number = 0;
   @State private landscapeHeight: number = 0;
-  @State private camWidth: number = 320;
-  @State private camHeight: number = 180;
   @State private stopPressed: boolean = false;
   @State private layout: MapLayoutResult = MapLayout.empty();
+  @State private activityCommands: string = '';
+  @State private routeCommands: string = '';
+  @State private obstacleRects: ObstacleRect[] = [];
   private cardHudHeight: number = MapLayout.DEFAULT_METRICS.cardHudHeight;
   private barHudHeight: number = MapLayout.DEFAULT_METRICS.barHudHeight;
   private horizLegendWidth: number = MapLayout.DEFAULT_METRICS.horizLegendWidth;
@@ -71,8 +135,12 @@ export struct MapScreen {
   private recomputeLayout(): void {
     if (this.viewWidth <= 0 || this.viewHeight <= 0) {
       this.layout = MapLayout.empty();
+      this.activityCommands = this.routeCommands = '';
+      this.obstacleRects = [];
       return;
     }
+    const oldWidth = this.imageWidth();
+    const oldHeight = this.imageHeight();
     if (this.landscape) {
       const metrics: OverlayMetrics = {
         cardHudHeight: this.cardHudHeight,
@@ -86,6 +154,20 @@ export struct MapScreen {
     } else {
       this.layout = MapLayout.solvePortrait(this.viewWidth, this.viewHeight);
     }
+    if (oldWidth !== this.imageWidth() || oldHeight !== this.imageHeight()) {
+      this.activityCommands = this.activityPath();
+      this.updateRouteGeometry();
+      this.updateObstacleGeometry();
+    }
+  }
+
+  private updateRouteGeometry(): void {
+    this.routeCommands = this.routePath();
+  }
+
+  private updateObstacleGeometry(): void {
+    this.obstacleRects = this.imageWidth() > 0 && this.imageHeight() > 0 ?
+      this.obstacles.map((box: MapObstacle, index: number) => this.obstacleRect(box, index)) : [];
   }
 
   private imageWidth(): number { return this.layout.map.width; }
@@ -94,7 +176,7 @@ export struct MapScreen {
   private top(): number { return this.layout.map.top; }
 
   private select(x: number, y: number): void {
-    if (this.busy || this.imageWidth() <= 0 || this.imageHeight() <= 0) { return; }
+    if ((this.readOnly && !this.pickingLocation) || this.busy || this.imageWidth() <= 0 || this.imageHeight() <= 0) { return; }
     if (this.landscape && (MapLayout.containsPoint(this.layout.hud, x, y) ||
       MapLayout.containsPoint(this.layout.legend, x, y))) {
       return;
@@ -103,7 +185,7 @@ export struct MapScreen {
     const v = (y - this.top()) / this.imageHeight();
     if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
       const goal = RoomMap.fromImage(u, v);
-      if (RoomMap.isActivityPoint(goal)) { this.onTarget(goal); }
+      if (this.pickingLocation || RoomMap.isActivityPoint(goal)) { this.onTarget(goal); }
       else { this.onInvalidTarget(); }
     }
   }
@@ -117,63 +199,18 @@ export struct MapScreen {
     return '已定位 · 点击绿色区域导航';
   }
 
-  private liveFor(source: string): boolean {
-    if (!this.connected) { return false; }
-    return source === this.cameraSource ? this.cameraStatus === 'live' :
-      (source === 'astra' ? this.astraReady : this.orangePiReady);
-  }
-
-  private fpsFor(source: string): number {
-    return source === this.cameraSource ? this.previewFps : this.secondaryPreviewFps;
-  }
-
-  private labelFor(source: string): string {
-    return source === 'astra' ? 'Astra Plus' : 'Orange Pi';
-  }
-
   @Builder
   private CameraPreview(source: string) {
-    Stack({ alignContent: Alignment.BottomStart }) {
-      if (source === this.cameraSource && this.cameraFrame !== undefined && this.liveFor(source)) {
-        Image(this.cameraFrame).width('100%').height('100%').objectFit(this.landscape ? ImageFit.Cover : ImageFit.Contain)
-          .draggable(false).hitTestBehavior(HitTestMode.None)
-      } else if (source !== this.cameraSource && this.secondaryCameraFrame !== undefined && this.liveFor(source)) {
-        Image(this.secondaryCameraFrame).width('100%').height('100%').objectFit(this.landscape ? ImageFit.Cover : ImageFit.Contain)
-          .draggable(false).hitTestBehavior(HitTestMode.None)
-      } else {
-        Column({ space: 6 }) {
-          SymbolGlyph($r('sys.symbol.camera_slash')).fontSize(28).fontColor(['#8C9CA8'])
-          Text(!this.connected ? '连接小车后显示实时画面' :
-            (this.liveFor(source) ? '等待实时画面' : '摄像头暂不可用'))
-            .fontSize(11).fontColor('#A5B4C1')
-        }.width('100%').height('100%').justifyContent(FlexAlign.Center)
-      }
-      RadarWarningHud({
-        scanning: this.lidarReady,
-        frontMm: this.frontMm,
-        leftMm: this.leftMm,
-        rightMm: this.rightMm,
-        pictureWidth: this.camWidth,
-        pictureHeight: this.camHeight,
-        ringWidth: Math.min(360, this.camWidth * 0.50)
-      })
-        .position({ x: 0, y: 0 })
-      Text(this.labelFor(source) + ' · ' + this.fpsFor(source).toFixed(0) + ' FPS')
-        .fontSize(10).fontWeight(FontWeight.Medium).fontColor(Color.White).maxLines(1)
-        .padding({ left: 8, right: 8, top: 5, bottom: 5 }).backgroundColor('#990B1622')
-        .borderRadius(10).border({ width: 0.5, color: '#33FFFFFF' })
-        .margin({ left: 8, bottom: 8 })
-    }.width('100%').height('100%').backgroundColor('#060B11').clip(true)
-      .onAreaChange((_old: Area, area: Area) => {
-        const w: number = Number(area.width);
-        const h: number = Number(area.height);
-        if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
-          this.camWidth = w;
-          this.camHeight = h;
-        }
-      })
-      .accessibilityGroup(true)
-      .accessibilityText(`${this.labelFor(source)} 实时摄像头画面`)
+    if (source === this.cameraSource) {
+      MapCameraPreview({ source: source, frame: $cameraFrame, connected: this.connected,
+        live: this.connected && this.cameraStatus === 'live', fps: this.previewFps,
+        lidarReady: this.lidarReady, frontMm: this.frontMm, leftMm: this.leftMm, rightMm: this.rightMm })
+    } else {
+      MapCameraPreview({ source: source, frame: $secondaryCameraFrame, connected: this.connected,
+        live: this.connected && (source === 'astra' ? this.astraReady : this.orangePiReady),
+        fps: this.secondaryPreviewFps, lidarReady: this.lidarReady,
+        frontMm: this.frontMm, leftMm: this.leftMm, rightMm: this.rightMm })
+    }
   }
 
   private activityPath(): string {
@@ -198,7 +235,7 @@ export struct MapScreen {
     }).join(' ');
   }
 
-  private obstacleRect(box: MapObstacle): ObstacleRect {
+  private obstacleRect(box: MapObstacle, index: number): ObstacleRect {
     const imgW = this.imageWidth();
     const imgH = this.imageHeight();
     const topLeft = RoomMap.toImage({ x: box.minX, y: box.maxY });
@@ -211,7 +248,8 @@ export struct MapScreen {
     const height = Math.max(10, Math.min(imgH, rawH));
     const left = Math.max(0, Math.min(imgW - width, centerX - width / 2));
     const top = Math.max(0, Math.min(imgH - height, centerY - height / 2));
-    return { left: left, top: top, width: width, height: height };
+    return { key: `${index}-${box.minX}-${box.minY}-${box.maxX}-${box.maxY}-${imgW}-${imgH}`,
+      left: left, top: top, width: width, height: height };
   }
 
   private carArrowPath(): string {
@@ -231,12 +269,12 @@ export struct MapScreen {
         Image($r('app.media.floor_plan')).objectFit(ImageFit.Fill).draggable(false)
           .width(this.imageWidth()).height(this.imageHeight())
           .position({ x: this.left(), y: this.top() }).hitTestBehavior(HitTestMode.None)
-        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.activityPath() })
+        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.activityCommands })
           .fill('#3748EAB0').stroke('#64F2BB').strokeWidth(1.5)
           .position({ x: this.left(), y: this.top() }).hitTestBehavior(HitTestMode.None)
       }
       if (this.imageWidth() > 0 && this.imageHeight() > 0 && this.path.length >= 2) {
-        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.routePath() })
+        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.routeCommands })
           .fill(Color.Transparent)
           .stroke('#5538BDF8')
           .strokeWidth(6)
@@ -244,7 +282,7 @@ export struct MapScreen {
           .strokeLineJoin(LineJoinStyle.Round)
           .position({ x: this.left(), y: this.top() })
           .hitTestBehavior(HitTestMode.None)
-        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.routePath() })
+        Path({ width: this.imageWidth(), height: this.imageHeight(), commands: this.routeCommands })
           .fill(Color.Transparent)
           .stroke('#38BDF8')
           .strokeWidth(2.6)
@@ -253,20 +291,20 @@ export struct MapScreen {
           .position({ x: this.left(), y: this.top() })
           .hitTestBehavior(HitTestMode.None)
       }
-      if (this.imageWidth() > 0 && this.imageHeight() > 0 && this.obstacles.length > 0) {
-        ForEach(this.obstacles, (box: MapObstacle, index: number) => {
+      if (this.imageWidth() > 0 && this.imageHeight() > 0 && this.obstacleRects.length > 0) {
+        ForEach(this.obstacleRects, (rect: ObstacleRect) => {
           Stack() {}
-            .width(this.obstacleRect(box).width)
-            .height(this.obstacleRect(box).height)
+            .width(rect.width)
+            .height(rect.height)
             .backgroundColor('#4DFF3B30')
             .border({ width: 1.8, color: '#FF3B30' })
             .borderRadius(3)
             .position({
-              x: this.left() + this.obstacleRect(box).left,
-              y: this.top() + this.obstacleRect(box).top
+              x: this.left() + rect.left,
+              y: this.top() + rect.top
             })
             .hitTestBehavior(HitTestMode.None)
-        }, (box: MapObstacle, index: number) => `${index}-${box.minX}-${box.minY}-${box.maxX}-${box.maxY}`)
+        }, (rect: ObstacleRect) => rect.key)
       }
       if (this.imageWidth() > 0 && this.imageHeight() > 0 && this.goal !== null) {
         Stack({ alignContent: Alignment.Center }) {
@@ -312,8 +350,10 @@ export struct MapScreen {
     .gesture(TapGesture().onAction((event: GestureEvent) => {
       if (event.fingerList.length > 0) { this.select(event.fingerList[0].localX, event.fingerList[0].localY); }
     }))
-    .accessibilityText('室内导航地图')
-    .accessibilityDescription('点击绿色理论可活动区域设置目的地，蓝线是全局路线，黄色线是当前局部轨迹')
+    .accessibilityText(this.readOnly ? '小车定位地图' : '室内导航地图')
+    .accessibilityDescription(this.pickingLocation ? '点击地图选择小车的大致位置' :
+      (this.readOnly ? '蓝色箭头表示当前定位及朝向' :
+      '点击绿色理论可活动区域设置目的地，蓝线是全局路线，黄色线是当前局部轨迹'))
   }
 
   @Builder
@@ -660,7 +700,7 @@ export struct MapScreen {
           .width('100%').layoutWeight(1)
           .borderRadius(18).clip(true)
           .border({ width: 0.5, color: $r('app.color.control_border') })
-        this.NavigationControls()
+        if (!this.readOnly) { this.NavigationControls() }
       }.width('100%').height('100%')
     }
   }
