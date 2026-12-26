@@ -10,20 +10,17 @@ export struct VoiceControlPanel {
   @Prop command: string = '';
   @Prop plan: string = '';
   @Prop compact: boolean = false;
+  @Prop showClose: boolean = false;
   @Prop captureBusy: boolean = false;
   @Prop needsConfirmation: boolean = false;
   @Prop parsing: boolean = false;
-  @State private flowController: hdsEffect.ShaderEffectController = new hdsEffect.ShaderEffectController();
   @State private pressedBtn: string = '';
   onConfirm: () => void = () => {};
   onCancel: () => void = () => {};
   onCapture: () => void = () => {};
   onToggleListening: () => void = () => {};
   onOpenConnection: () => void = () => {};
-
-  aboutToDisappear(): void {
-    this.flowController.stop();
-  }
+  onClose: () => void = () => {};
 
   private btnEffect(key: string): hdsEffect.HdsEffectBuilder {
     return new hdsEffect.HdsEffectBuilder()
@@ -74,6 +71,16 @@ export struct VoiceControlPanel {
           .fontSize(this.compact ? 12 : 15).fontWeight(FontWeight.Bold)
           .fontColor(this.compact ? Color.White : $r('app.color.text_primary'))
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.showClose) {
+          Button('收起')
+            .height(26).fontSize(11).fontWeight(FontWeight.Medium)
+            .fontColor(this.compact ? Color.White : $r('app.color.text_primary'))
+            .backgroundColor(this.compact ? '#33FFFFFF' : $r('app.color.input_background'))
+            .borderRadius(13)
+            .padding({ left: 10, right: 10 })
+            .accessibilityText('收起语音控制')
+            .onClick(() => { Haptics.hard(); this.onClose(); })
+        }
       }.width('100%').alignItems(VerticalAlign.Center)
 
       if (!this.compact) {
@@ -187,19 +194,9 @@ export struct VoiceControlPanel {
       }
     }
     .width('100%').padding(this.compact ? 11 : 12).borderRadius(18)
-    .backgroundColor(this.compact ? '#CC0B1622' : $r('app.color.panel_background'))
-    .border({ width: 1, color: this.listening ? '#771AD0F1' :
-      (this.compact ? '#33FFFFFF' : $r('app.color.control_border')) })
+    .backgroundColor(this.compact ? '#EB0B1622' : $r('app.color.panel_background'))
+    .border({ width: 1, color: this.listening ? '#881AD0F1' :
+      (this.compact ? '#4D1AD0F1' : $r('app.color.control_border')) })
     .clip(true)
-    .visualEffect(new hdsEffect.HdsEffectBuilder().shaderEffect({
-      effectType: hdsEffect.EffectType.DUAL_EDGE_FLOW_LIGHT,
-      animation: { duration: 4000, iterations: -1, autoPlay: true },
-      controller: this.flowController,
-      params: {
-        firstEdgeFlowLight: { startPos: 0, endPos: 1.0, color: '#1AD0F1' },
-        secondEdgeFlowLight: { startPos: 0.5, endPos: 1.5, color: '#FFA4E5' }
-      }
-    }).buildEffect())
-    .onDisAppear(() => this.flowController.stop())
   }
 }

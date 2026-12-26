@@ -58,6 +58,7 @@ export interface PhoneMap {
   obstacles?: MapObstacle[];
   localizationQuality?: string;
   localizationResetAvailable?: boolean;
+  patrolRouteConfigured?: boolean;
 }
 
 export interface PhoneLocalizationReset {
@@ -88,6 +89,23 @@ export interface PhoneDetection {
   operationId: string;
   label: string;
   message: string;
+}
+
+export interface PhonePersonBox {
+  label: string;
+  confidence: number;
+  box: number[];
+  position?: MapPoint;
+}
+
+export interface PhoneDetectionSnapshot {
+  available: boolean;
+  ready: boolean;
+  age_ms: number | null;
+  boxes: PhonePersonBox[];
+  mapId?: string;
+  position_age_ms?: number;
+  positioned_boxes?: PhonePersonBox[];
 }
 
 export interface PhonePower {
@@ -218,6 +236,10 @@ export class PhoneApi {
 
   async status(): Promise<PhoneStatus> {
     return await this.request<PhoneStatus>('/api/v1/status', http.RequestMethod.GET);
+  }
+
+  async patrolDetection(): Promise<PhoneDetectionSnapshot> {
+    return await this.request<PhoneDetectionSnapshot>('/api/v1/detection', http.RequestMethod.GET);
   }
 
   async resetLocalization(bootId: string, controlEpoch: number, positionHint?: MapPoint): Promise<PhoneLocalizationReset> {
