@@ -255,7 +255,14 @@ async function testNamedNavigation() {
 }
 async function testVoiceForegroundContinuation() {
   const { p, calls, timers } = page();
-  p.activeMode = 3;
+  const stack = [];
+  p.pageStack = {
+    size: () => stack.length,
+    getAllPathName: () => [...stack],
+    pushPathByName: name => stack.push(name),
+    pop: () => stack.pop()
+  };
+  p.voicePanelOpen = true;
   p.voiceRecognition.start = async (_context, callbacks) => callbacks.onListening();
   p.getUIContext = () => ({ getHostContext: () => ({}) });
   await p.executeVoiceCommand('直行三秒再右拐');
@@ -265,7 +272,8 @@ async function testVoiceForegroundContinuation() {
   assert.equal(p.activeKey, 'w');
   assert.equal(p.commandId, current);
   assert.equal(p.voiceQueueRunning, true);
-  await p.selectMode(2);
+  p.closeVoiceOverlay();
+  assert.equal(p.voicePanelOpen, false);
   assert.equal(p.activeKey, 'w');
   assert.equal(p.commandId, current);
   // Unrelated touch gestures cannot take over the accepted voice command.
@@ -273,14 +281,16 @@ async function testVoiceForegroundContinuation() {
   p.endAction('w');
   assert.equal(p.commandId, current);
   assert.equal(calls.filter(call => call[0] === 'stop').length, 0);
-  await p.selectMode(3);
+  await p.toggleVoiceOverlay();
   assert.equal(p.voiceListening, true);
   assert.equal(p.commandId, current);
   assert.equal(p.onBackPress(), true);
-  assert.equal(p.activeMode, 2);
+  assert.equal(p.voicePanelOpen, false);
   timers.advance(3000); await tick();
-  assert.equal(p.activeKey, 'd', 'accepted later steps continue after leaving voice mode');
-  p.emergencyStop(); await tick();
+  assert.equal(p.activeKey, 'd', 'accepted later steps continue after closing voice overlay');
+  // Entering standalone Drive stops the active voice queue immediately.
+  p.openDrive(); await tick();
+  assert.equal(p.driveOpen, true);
   assert.equal(p.voiceQueueRunning, false);
   assert.equal(p.activeKey, '');
   assert.equal(p.voiceMotionTimer, -1);
@@ -288,7 +298,14 @@ async function testVoiceForegroundContinuation() {
 
 async function testVoiceMapHandoff() {
   const { p, calls } = page();
-  p.activeMode = 3;
+  const stack = [];
+  p.pageStack = {
+    size: () => stack.length,
+    getAllPathName: () => [...stack],
+    pushPathByName: name => stack.push(name),
+    pop: () => stack.pop()
+  };
+  p.voicePanelOpen = true;
   p.mapPose = { x: 6, y: 2, yaw: 0, age_ms: 0 };
   p.mapPoseReceivedAt = Date.now();
   p.voiceNavigationLease = true;
@@ -312,18 +329,15 @@ async function testVoiceMapHandoff() {
   await tick();
   const id = p.autonomyId;
   const timer = p.autonomyTimer;
-  await p.toggleVoiceListening();
-  await p.selectMode(1);
+  p.closeVoiceOverlay();
   assert.equal(p.voiceListening, false);
+  assert.equal(p.voicePanelOpen, false);
   assert.equal(p.autonomyId, id);
   assert.equal(p.autonomyTimer, timer);
   assert.equal(p.mapGoal.x, 8.2);
   assert.equal(p.mapGoal.y, 2);
   assert.equal(p.mapPath.length, 2);
   assert.equal(p.mapSpeed, 40);
-  await p.selectMode(0);
-  await p.selectMode(1);
-  assert.equal(p.mapGoal.x, 8.2);
   p.changeMapSpeed(33);
   await p.renewAutonomy(id, p.bootId);
   assert.deepEqual(calls.at(-1), ['renew', id, 33]);
@@ -336,10 +350,10 @@ async function testVoiceMapHandoff() {
   assert.equal(p.mapGoal.y, 0.72);
   const second = p.autonomyId;
   assert.notEqual(second, id);
-  await p.selectMode(3);
+  await p.toggleVoiceOverlay();
   assert.equal(p.voiceListening, true);
   assert.equal(p.autonomyId, second);
-  await p.selectMode(1);
+  p.closeVoiceOverlay();
   p.stopMap(); await tick();
   assert.equal(p.voiceQueueRunning, false);
   assert.equal(p.autonomyId, '');
@@ -348,7 +362,7 @@ async function testVoiceMapHandoff() {
 
 async function testVoiceGoalAfterArrivalAndBackgroundStop() {
   const { p, calls } = page();
-  p.activeMode = 3;
+  p.voicePanelOpen = true;
   p.mapPose = { x: 6, y: 2, yaw: 0, age_ms: 0 };
   p.mapPoseReceivedAt = Date.now();
   p.voiceNavigationLease = true;
@@ -366,11 +380,11 @@ async function testVoiceGoalAfterArrivalAndBackgroundStop() {
   result = { ...result, state: 'arrived' };
   await p.renewAutonomy(p.autonomyId, p.bootId);
   assert.equal(p.voiceQueueRunning, false);
-  await p.selectMode(1);
-  assert.equal(p.mapGoal.x, 8.2, 'recently completed destination remains visible in Map mode');
+  p.closeVoiceOverlay();
+  assert.equal(p.mapGoal.x, 8.2, 'recently completed destination remains visible on Overview map');
   p.voiceRecognition.start = async (_context, callbacks) => callbacks.onListening();
   p.getUIContext = () => ({ getHostContext: () => ({}) });
-  await p.selectMode(3);
+  await p.toggleVoiceOverlay();
   await p.executeVoiceCommand('回家');
   await tick();
   const id = p.autonomyId;

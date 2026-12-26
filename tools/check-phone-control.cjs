@@ -319,6 +319,7 @@ function page(api) {
   p.previewReady = true;
   p.networkRoute = { bind: async () => true, release: async () => {} };
   p.cameraStream = { start: () => {}, stop: () => {} };
+  p.mapSecondaryStream = { start: () => {}, stop: () => {} };
   p.toasts = [];
   p.getUIContext = () => ({ getHostContext: () => ({}),
     getPromptAction: () => ({ showToast: toast => p.toasts.push(toast.message) }) });
@@ -939,89 +940,148 @@ async function testCameraSwitchInvalidatesOldStream() {
   assert.equal(p.previewReady, true);
 }
 
-async function testModeSwitchSafety() {
+async function testOverviewAndDriveTransitions() {
   const api = apiMock();
   const p = page(api);
   api.startAutonomy = async (_boot, id, kind) => ({ operationId: id, kind, state: 'armed' });
   api.renewAutonomy = async (_boot, id, _speed) => ({ operationId: id, kind: p.autonomyKind, state: 'running' });
   api.stopAutonomy = async (_boot, id) => { api.calls.push(['auto-stop', id]); };
+  const stack = [];
   p.bootId = 'boot';
   p.modelReady = true;
-  p.pageStack = { size: () => 0 };
+  p.astraReady = true;
+  p.pageStack = {
+    size: () => stack.length,
+    getAllPathName: () => [...stack],
+    pushPathByName: name => stack.push(name),
+    pop: () => stack.pop()
+  };
   p.voiceRecognition = { stop: () => {}, discardPending: () => {}, start: async () => {} };
-  p.tabsController = { changeIndex: () => {} };
 
-  // Default mode is Drive (index 2: 0 建模, 1 地图, 2 驾驶, 3 语音, 4 巡检).
-  assert.equal(p.activeMode, 2);
-
-  // Switching Drive (2) -> Map (1) stops manual motion and enters map mode.
-  await p.beginAction('w', true);
-  assert.equal(p.activeKey, 'w');
-  await p.selectMode(1);
-  assert.equal(p.activeMode, 1);
+  // Default launch is unified Overview (mapPageActive=true, driveOpen=false, voicePanelOpen=false).
   assert.equal(p.mapPageActive, true);
-  assert.equal(p.activeKey, '');
-  assert.ok(api.calls.some(c => c[0] === 'stop'));
+  assert.equal(p.driveOpen, false);
+  assert.equal(p.voicePanelOpen, false);
 
-  // Switching Map (1) -> Patrol (4) stops active navigation without auto-starting patrol.
+  // Starting navigation on Overview works; entering Drive stops active navigation and pushes 'Drive'.
   p.mapPose = { x: 5, y: 2, yaw: 0, age_ms: 0 };
   p.mapPoseReceivedAt = Date.now();
   await p.requestMapTarget({ x: 6, y: 3 });
   const navId = p.autonomyId;
   assert.ok(navId);
-  await p.selectMode(4);
-  assert.equal(p.activeMode, 4);
+  p.openDrive();
+  await delay(0);
+  assert.equal(p.driveOpen, true);
   assert.equal(p.mapPageActive, false);
-  assert.equal(p.patrolMode, false, 'entering patrol tab must not auto-drive the vehicle');
+  assert.deepEqual(stack, ['Drive']);
   assert.equal(p.autonomyId, '');
   assert.ok(api.calls.some(c => c[0] === 'auto-stop' && c[1] === navId));
 
-  // Starting patrol and pressing Back stops patrol and returns to Drive mode (2).
+  // Voice overlay is disabled while Drive is open.
+  await p.toggleVoiceOverlay();
+  assert.equal(p.voicePanelOpen, false);
+  assert.equal(p.voiceMode, false);
+
+  // Pressing manual action in Drive then closing Drive stops motion and restores Overview.
+  await p.beginAction('w', true);
+  assert.equal(p.activeKey, 'w');
+  p.backFromDrive();
+  p.closeDrive();
+  await delay(0);
+  assert.equal(p.driveOpen, false);
+  assert.equal(p.mapPageActive, true);
+  assert.equal(p.activeKey, '');
+  assert.deepEqual(stack, []);
+  assert.ok(api.calls.some(c => c[0] === 'stop'));
+
+  // Patrol blocks tap-to-navigate on the unified map until patrol stops.
   await p.togglePatrol();
   const patrolId = p.autonomyId;
   assert.equal(p.patrolMode, true);
-  assert.equal(p.onBackPress(), true);
-  await delay(0);
-  assert.equal(p.activeMode, 2);
+  const beforeBlocked = api.calls.length;
+  await p.requestMapTarget({ x: 6, y: 3 });
+  assert.equal(api.calls.length, beforeBlocked, 'patrol mode must ignore map navigation taps');
+  assert.equal(p.patrolMode, true);
+  assert.equal(p.autonomyId, patrolId);
+  await p.togglePatrol();
   assert.equal(p.patrolMode, false);
-  assert.ok(api.calls.some(c => c[0] === 'auto-stop' && c[1] === patrolId));
-  assert.equal(p.onBackPress(), false, 'ordinary back navigation is preserved on Drive mode');
 
-  // Entering Voice mode (3) without connection keeps standby state and Back returns to Drive (2).
-  p.connected = false;
-  await p.selectMode(3);
-  assert.equal(p.activeMode, 3);
-  assert.equal(p.voiceMode, false);
-  assert.equal(p.onBackPress(), true);
-  assert.equal(p.activeMode, 2);
-
-  // Connected Voice mode (3): toggleVoiceListening pauses and resumes mic WITHOUT leaving Voice mode.
-  p.connected = true;
-  p.previewReady = true;
-  await p.selectMode(3);
-  assert.equal(p.activeMode, 3);
+  // Entering Drive while voice overlay is active stops voice and closes overlay.
+  await p.toggleVoiceOverlay();
+  assert.equal(p.voicePanelOpen, true);
   assert.equal(p.voiceMode, true);
-  await p.toggleVoiceListening();
-  assert.equal(p.activeMode, 3, 'pausing microphone must stay on Voice mode');
-  assert.equal(p.voiceMode, false);
-  assert.equal(p.voiceListening, false);
-  await p.toggleVoiceListening();
-  assert.equal(p.activeMode, 3);
-  assert.equal(p.voiceMode, true);
-
-  // Switching Voice (3) / Drive (2) -> Modeling (0) stops voice and manual motion; Back returns to Drive (2).
-  await p.selectMode(0);
-  assert.equal(p.activeMode, 0);
-  assert.equal(p.voiceMode, false);
-  await p.selectMode(2);
-  await p.beginAction('w', true);
-  assert.equal(p.activeKey, 'w');
-  await p.selectMode(0);
-  assert.equal(p.activeMode, 0);
-  assert.equal(p.activeKey, '');
-  assert.equal(p.onBackPress(), true);
+  p.openDrive();
   await delay(0);
-  assert.equal(p.activeMode, 2);
+  assert.equal(p.voicePanelOpen, false);
+  assert.equal(p.voiceMode, false);
+  p.backFromDrive();
+  p.closeDrive();
+
+  // Global voice overlay toggle and onBackPress dismiss without leaving Overview.
+  await p.toggleVoiceOverlay();
+  assert.equal(p.voicePanelOpen, true);
+  assert.equal(p.voiceMode, true);
+  await p.toggleVoiceListening();
+  assert.equal(p.voicePanelOpen, true, 'pausing microphone keeps overlay visible');
+  assert.equal(p.voiceMode, false);
+  assert.equal(p.onBackPress(), true);
+  assert.equal(p.voicePanelOpen, false);
+  assert.equal(p.mapPageActive, true);
+  assert.equal(p.onBackPress(), false);
+
+  // Opening voice overlay while disconnected shows standby panel instead of crashing.
+  p.connected = false;
+  await p.toggleVoiceOverlay();
+  assert.equal(p.voicePanelOpen, true);
+  assert.equal(p.voiceMode, false);
+  p.closeVoiceOverlay();
+  assert.equal(p.voicePanelOpen, false);
+}
+
+async function testPatrolDetection() {
+  const api = apiMock();
+  const p = page(api);
+  p.driveOpen = false;
+  p.galleryOpen = false;
+  p.astraReady = true;
+  const person = { label: 'person', confidence: 0.87, box: [0.1, 0.2, 0.6, 0.9], position: { x: 1, y: 2 } };
+  const fresh = { available: true, ready: true, age_ms: 50, mapId: RoomMap.id, boxes: [person] };
+  api.patrolDetection = async () => ({ ...fresh, boxes: [person, { ...person, box: [0.8, 0.2, 0.6, 0.9] }] });
+  await p.pollPatrolDetection();
+  assert.equal(p.patrolPeople.length, 1, 'detection runs in Overview regardless of patrol state');
+  assert.deepEqual(p.patrolPeople[0].position, person.position);
+  p.driveOpen = true;
+  api.patrolDetection = async () => ({ ...fresh, mapId: 'different-map' });
+  await p.pollPatrolDetection();
+  assert.equal(p.patrolPeople.length, 1, 'detection also runs on Drive screen for decoupled Astra boxes');
+  assert.equal(p.patrolPeople[0].position, undefined);
+  p.galleryOpen = true;
+  await p.pollPatrolDetection();
+  assert.equal(p.patrolPeople.length, 0, 'detection clears while Gallery is open');
+  p.galleryOpen = false;
+  p.driveOpen = false;
+  api.patrolDetection = async () => ({ ...fresh, age_ms: 2000 });
+  await p.pollPatrolDetection();
+  assert.equal(p.patrolPeople.length, 0);
+  const delayed = deferred();
+  api.patrolDetection = () => delayed.promise;
+  const request = p.pollPatrolDetection();
+  p.modeGeneration += 2;
+  delayed.resolve(fresh);
+  await request;
+  assert.equal(p.patrolPeople.length, 0, 'late response cannot reach a new screen generation');
+
+  p.patrolMode = true;
+  p.autonomyId = 'current';
+  p.autonomyKind = 'patrol';
+  const route = [{ x: 2, y: 3 }, { x: 4, y: 5 }];
+  const status = { speed: 40, modelReady: true, camera: { status: 'live' }, lidar: { status: 'waiting' },
+    autonomy: { operationId: 'current', kind: 'patrol', state: 'running', goal: route[1], path: route },
+    detection: { operationId: 'current', eventId: 'event', label: 'person', message: '巡检发现人员' } };
+  p.applyStatus(status);
+  p.applyStatus(status);
+  assert.deepEqual(p.mapPath, route);
+  assert.deepEqual(p.toasts, ['巡检发现人员']);
 }
 
 function testMapAdaptiveLayout() {
@@ -1111,6 +1171,7 @@ function testMapAdaptiveLayout() {
   await testPersistentNavigationAcrossWlanDrop();
   await testOfflineEmergencyStopConfirmation();
   await testCameraSwitchInvalidatesOldStream();
-  await testModeSwitchSafety();
+  await testOverviewAndDriveTransitions();
+  await testPatrolDetection();
   console.log('MJPEG parser, landscape mapping/gesture release, radar readings/transition haptics, LAN binding, control timing, mode switching and safe stream recovery: OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -85,7 +85,11 @@ y = (1014 - v) / 148
 
 ## 4. 巡检通知
 
-运行巡检期间，车端状态响应可附带 `detection`，operationId 必须与当前巡检任务一致，eventId 以车端启动周期为范围唯一，label 表示类别，message 为展示给用户的提示。相同事件可连续多次返回，App 依据 eventId 去重，并显示应用内通知。检测类别及模型由车端交付后确定；后台不继续巡检。
+巡检复用地图模式布局。竖屏上方显示 Astra+，横屏左侧显示双摄，地图标出车位、当前巡检点和正在执行的规划路线。车端按 `patrol_points` 顺序规划并逐段行驶，`/api/v1/status` 的 `map.patrolRouteConfigured` 表示是否已配置巡检点，`autonomy.goal` 和 `autonomy.path` 表示当前段。巡检地图隐藏障碍物图层，车端继续依据现有雷达、占据图和底盘安全检查规划及避障。
+
+巡检页以 250 ms 为周期请求 `GET /api/v1/detection`，使用 Astra+ 的归一化框绘制人员与置信度。仅在结果有效且新鲜时显示。`mapId` 与内置地图匹配时，有有效 `boxes[].position` 的人员会在地图上标记。坐标来自车端配对 RGB-D 和车体位姿投影，缺少有效测距时仍显示视频框。Orange Pi 辅助画面保持纯预览。
+
+运行期间，`/api/v1/status` 的 `detection.operationId` 必须与当前巡检任务一致。App 按 `eventId` 去重，显示应用内通知并振动，地图面板保留最近一次告警。告警后继续执行巡检。退出模式、退后台或断联时停止续期，急停入口始终可用。
 
 ## 5. 本机模拟联调
 
@@ -101,12 +105,12 @@ hdc rport tcp:18080 tcp:18080
 
 模拟服务展示不同颜色的视频源、两路摄像头及模型状态、模拟位置移动和一个巡检检测事件。停机和断开转发前，先在 App 停止自动任务并断开连接。实际路线规划、模型识别、传感器与底盘效果须在真实设备验证。
 
-设备仓库也提供了使用正式 HTTP 服务代码的无车联调入口 `python3 main.py --mode=phone --simulate --phone-port 18080`，其中路径规划和自动任务状态机使用设备端实际实现。启动及校准方式见设备仓库 `docs/PHONE_API.md`。
+设备仓库也提供了使用正式 HTTP 服务代码的无车联调入口 `python3 main.py --mode=phone --simulate --phone-port 18080`，其中路径规划和自动任务状态机使用设备端实际实现。该模拟使用 11 个区域代表点，并提供合成检测框、置信度和地图坐标。启动及校准方式见设备仓库 `docs/PHONE_API.md`。
 
 ## 6. 官方 HDS 参考
 
 - [HdsNavigation](https://developer.huawei.com/consumer/en/doc/harmonyos-references/ui-design-hdsnavigation/) 的 titleBar menu maxCount 生成竖屏原生溢出菜单。
-- [HdsVisualComponent](https://developer.huawei.com/consumer/en/doc/harmonyos-references/ui-design-hds-visual-component/) 的双边流光场景用于全局巡检提示。
+- [ArkUI Image](https://developer.huawei.com/consumer/en/doc/doccenter-references/api/ts-basic-components-image) 提供实际绘制范围，巡检检测框据此对齐等比视频区域。
 - [hdsEffect](https://developer.huawei.com/consumer/en/doc/harmonyos-references/ui-design-hdseffect/) 用于已有语音界面视效。
 
 

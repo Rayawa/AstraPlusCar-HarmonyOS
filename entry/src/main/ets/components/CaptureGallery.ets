@@ -6,6 +6,10 @@ import { Haptics } from '../services/Haptics';
 @Component
 export struct CaptureGallery {
   @Prop items: CaptureItem[] = [];
+  @Prop isLandscape: boolean = false;
+  @Prop safeLeft: number = 0;
+  @Prop safeRight: number = 0;
+  @Prop safeBottom: number = 0;
   onRemove: (name: string) => void = () => {};
   onDownload: (item: CaptureItem) => void = () => {};
   onClose: () => void = () => {};
@@ -114,37 +118,51 @@ export struct CaptureGallery {
   build() {
     HdsNavDestination() {
       Column() {
-        if (this.items.length === 0) {
-          Column({ space: 8 }) {
-            Text('还没有截图').fontSize(21).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
-            Text('在驾驶页点击监看画面即可保存。').fontSize(13).fontColor($r('app.color.text_secondary'))
-          }.layoutWeight(1).justifyContent(FlexAlign.Center)
-            .opacity(this.galleryAnimStep1).translate({ y: this.galleryAnimStep1 ? 0 : 20 })
-        } else {
-          Text('点击放大 · 长按下载或删除').width('100%').fontSize(11)
-            .fontColor($r('app.color.text_secondary')).margin({ bottom: 8 })
-            .opacity(this.galleryAnimStep1).translate({ y: this.galleryAnimStep1 ? 0 : 20 })
-          Grid() {
-            ForEach(this.items, (item: CaptureItem) => {
-              GridItem() {
-                Column({ space: 6 }) {
-                  Image(item.uri).width('100%').height(130).objectFit(ImageFit.Cover)
-                    .borderRadius(12).draggable(false)
-                  Text(item.time).fontSize(11).fontColor($r('app.color.text_secondary')).width('100%')
+        Column() {
+          if (this.items.length === 0) {
+            Column({ space: 8 }) {
+              Text('还没有截图').fontSize(21).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+              Text('点击实时监看画面即可保存截图。').fontSize(13).fontColor($r('app.color.text_secondary'))
+            }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+              .opacity(this.galleryAnimStep1).translate({ y: this.galleryAnimStep1 ? 0 : 20 })
+          } else {
+            Text('点击放大 · 长按下载或删除').width('100%').fontSize(11)
+              .fontColor($r('app.color.text_secondary')).margin({ bottom: 8 })
+              .opacity(this.galleryAnimStep1).translate({ y: this.galleryAnimStep1 ? 0 : 20 })
+            Grid() {
+              ForEach(this.items, (item: CaptureItem) => {
+                GridItem() {
+                  Column({ space: 6 }) {
+                    Image(item.uri).width('100%').aspectRatio(16 / 10).objectFit(ImageFit.Cover)
+                      .borderRadius(12).draggable(false)
+                    Text(item.time).fontSize(11).fontColor($r('app.color.text_secondary')).width('100%').maxLines(1)
+                  }
+                  .padding(8).backgroundColor($r('app.color.surface_background')).borderRadius(16)
+                  .shadow({ radius: 8, color: '#18000000', offsetY: 2 })
+                  .onClick(() => { Haptics.hard(); this.previewItem = item; this.showPreview = true; })
                 }
-                .padding(8).backgroundColor($r('app.color.surface_background')).borderRadius(16)
-                .shadow({ radius: 8, color: '#18000000', offsetY: 2 })
-                .onClick(() => { Haptics.hard(); this.previewItem = item; this.showPreview = true; })
-              }
-              .priorityGesture(LongPressGesture().onAction(() => this.showGridActions(item)))
-            }, (item: CaptureItem) => item.name)
+                .priorityGesture(LongPressGesture().onAction(() => this.showGridActions(item)))
+              }, (item: CaptureItem) => item.name)
+            }
+            .columnsTemplate(this.isLandscape ? '1fr 1fr 1fr 1fr' : '1fr 1fr')
+            .columnsGap(10).rowsGap(10)
+            .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+            .opacity(this.galleryAnimStep2).translate({ y: this.galleryAnimStep2 ? 0 : 20 })
           }
-          .columnsTemplate('1fr 1fr').columnsGap(10).rowsGap(10)
-          .width('100%').layoutWeight(1).scrollBar(BarState.Off)
-          .opacity(this.galleryAnimStep2).translate({ y: this.galleryAnimStep2 ? 0 : 20 })
         }
+        .width('100%').layoutWeight(1)
+        .padding(12)
+        .backgroundColor($r('app.color.panel_background'))
+        .borderRadius(18)
+        .clip(true)
       }
-      .width('100%').height('100%').padding({ left: 16, right: 16, bottom: 16 })
+      .width('100%').height('100%')
+      .padding({
+        left: Math.max(16, this.safeLeft),
+        right: Math.max(16, this.safeRight),
+        top: 8,
+        bottom: Math.max(16, this.safeBottom)
+      })
       .backgroundColor($r('app.color.gallery_background'))
       .bindSheet($$this.showPreview, this.PreviewSheet(), {
         height: SheetSize.LARGE, showClose: true, title: { title: '截图预览' },
@@ -171,7 +189,7 @@ export struct CaptureGallery {
     .onDisAppear(() => { this.active = false; this.onClose(); })
     .width('100%').height('100%')
     .backgroundColor($r('app.color.gallery_background'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
     .titleBar({
       enableComponentSafeArea: true,
       style: {

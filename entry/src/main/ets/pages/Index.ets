@@ -1,17 +1,13 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
-import { curves, LengthMetrics, SymbolGlyphModifier, window } from '@kit.ArkUI';
+import { curves, LengthMetrics, window } from '@kit.ArkUI';
 import { HdsNavigation } from '@hms.hds.hdsBaseComponent';
-import { BlurStrategy, DividerMode, hdsEffect, hdsMaterial, HdsNavigationTitleMode, HdsTabs, HdsTabsController, ScrollEffectType } from '@kit.UIDesignKit';
+import { hdsEffect, hdsMaterial, HdsNavigationTitleMode, ScrollEffectType } from '@kit.UIDesignKit';
 import { CaptureStore, CaptureItem } from '../services/CaptureStore';
 import { ConnectionIndicators } from '../components/ConnectionIndicators';
-import { DriveControls } from '../components/DriveControls';
-import { LandscapeControlPad } from '../components/LandscapeControlPad';
-import { LandscapeModeBar } from '../components/LandscapeModeBar';
-import { RadarWarningHud } from '../components/RadarWarningHud';
-import { RadarPresentation, RadarReadings } from '../services/RadarPresentation';
+import { DriveScreen } from '../components/DriveScreen';
 import { CaptureGallery } from '../components/CaptureGallery';
-import { PhoneApi, PhoneStatus, PhoneSession, PhoneResult, PhoneVoicePlan, PhoneAutonomy, MapObstacle, MapPoint, MapPose } from '../services/PhoneApi';
+import { PhoneApi, PhoneStatus, PhoneSession, PhoneResult, PhoneVoicePlan, PhoneAutonomy, PhonePersonBox, MapObstacle, MapPoint, MapPose } from '../services/PhoneApi';
 import { LocalNetworkRoute } from '../services/LocalNetworkRoute';
 import { Haptics } from '../services/Haptics';
 import { RadarHaptics } from '../services/RadarHaptics';
@@ -23,11 +19,10 @@ import { VoiceCommands, VoiceCommand, VoicePlan } from '../services/VoiceCommand
 import { VoicePlaces } from '../services/VoicePlaces';
 import { VoiceControlPanel } from '../components/VoiceControlPanel';
 import { VoiceModeGlow } from '../components/VoiceModeGlow';
+import { PatrolModeGlow } from '../components/PatrolModeGlow';
 import { MapScreen } from '../components/MapScreen';
 import { RoomMap } from '../services/RoomMap';
-import { PatrolModeGlow } from '../components/PatrolModeGlow';
-import { PatrolControlPanel } from '../components/PatrolControlPanel';
-import { ModelingPanel } from '../components/ModelingPanel';
+import { RadarPresentation, RadarReadings } from '../services/RadarPresentation';
 
 @Entry
 @Component
@@ -52,7 +47,6 @@ struct Index {
   private readonly networkRoute: LocalNetworkRoute = new LocalNetworkRoute();
   private readonly pageStack: NavPathStack = new NavPathStack();
   private readonly connectionScroller: Scroller = new Scroller();
-  private readonly tabsController: HdsTabsController = new HdsTabsController();
   private modeGeneration: number = 0;
   private mainWindow: window.Window | null = null;
   private readonly avoidAreaChanged = (_area: window.AvoidAreaOptions): void => this.updateSafeArea();
@@ -120,24 +114,24 @@ struct Index {
   @State connectionAnimStep1: number = 0;
   @State connectionAnimStep2: number = 0;
   @State connectionAnimStep3: number = 0;
-  @State previewPressed: boolean = false;
   @State pressedAction: string = '';
   @State viewportWidth: number = 0;
   @State viewportHeight: number = 0;
   @State landscapeContentWidth: number = 0;
   @State landscapeContentHeight: number = 0;
-  @State portraitPreviewWidth: number = 352;
-  @State modelingPreviewWidth: number = 360;
-  @State modelingPreviewHeight: number = 220;
   @State isLandscape: boolean = false;
-  @State activeMode: number = 2;
+  @State driveOpen: boolean = false;
+  @State voicePanelOpen: boolean = false;
   @State galleryOpen: boolean = false;
   @State safeTop: number = 0;
   @State safeBottom: number = 0;
   @State safeLeft: number = 0;
   @State safeRight: number = 0;
   @State lastDetectionText: string = '';
-  @State lastDetectionTime: string = '';
+  @State patrolPeople: PhonePersonBox[] = [];
+  @State patrolPositionedPeople: PhonePersonBox[] = [];
+  @State patrolDetectionStatus: string = '';
+  @State patrolRouteConfigured: boolean | undefined = undefined;
   @State voiceMode: boolean = false;
   @State voiceListening: boolean = false;
   @State voiceTranscript: string = '';
@@ -169,7 +163,7 @@ struct Index {
   private controlEpoch: number = 0;
   private navSequence: number = 0;
   private navRevision: number = -1;
-  private mapPageActive: boolean = false;
+  private mapPageActive: boolean = true;
   private mapSecondarySource: string = '';
   private mapSecondaryGeneration: number = 0;
   private mapSecondaryRetryAt: number = 0;
@@ -187,6 +181,8 @@ struct Index {
   private autonomyStopping: Promise<boolean> | null = null;
   private lastAutonomyToastKey: string = '';
   private lastDetectionId: string = '';
+  private patrolDetectionRequest: string = '';
+  private patrolDetectionExpires: number = 0;
   private mapPoseReceivedAt: number = 0;
 
   private cameraLabel(): string {
@@ -257,7 +253,7 @@ struct Index {
   }
 
   private syncMapSecondary(): void {
-    const needSecondary: boolean = this.showConnection || (this.mapPageActive && this.isLandscape);
+    const needSecondary: boolean = this.showConnection || (!this.driveOpen && !this.galleryOpen);
     if (!needSecondary || !this.connected || !this.previewReady || !this.dualCamera) {
       this.stopMapSecondary();
       this.mapSecondaryRetryAt = 0;
@@ -302,70 +298,66 @@ struct Index {
       }, true);
   }
 
-  private syncTabsIndex(index: number): void {
-    try {
-      this.tabsController.changeIndex(index);
-    } catch (error) {
-      // Landscape mode unmounts HdsTabs; index prop restores it on rotation.
-    }
+  private openDrive(): void {
+    if (this.driveOpen || this.galleryOpen) { return; }
+    Haptics.hard();
+    ++this.modeGeneration;
+    this.voicePanelOpen = false;
+    this.exitVoiceMode(false, false, false);
+    this.stopAutonomy();
+    this.stopMapSecondary();
+    this.mapSecondaryRetryAt = 0;
+    ++this.mapRequestGeneration;
+    this.stopDriveControl();
+    this.driveOpen = true;
+    this.mapPageActive = false;
+    this.pageStack.pushPathByName('Drive', null);
   }
 
-  private async selectMode(target: number): Promise<void> {
-    if (target < 0 || target > 4 || target === this.activeMode) { return; }
-    Haptics.hard();
-    const transition = ++this.modeGeneration;
-    const previous = this.activeMode;
-    const keepVoicePlan = this.voiceQueueRunning || this.voiceNavOperationId.length > 0;
-    this.activeMode = target;
-    this.syncTabsIndex(target);
+  private stopDriveControl(): void {
+    ++this.controlGeneration;
+    this.pressedKey = '';
+    this.stopCurrent();
+  }
 
-    if (previous === 3 || this.voiceMode) { this.exitVoiceMode(false, false, keepVoicePlan); }
-    if (previous === 1 || this.mapPageActive) {
-      this.mapPageActive = false;
-      this.stopMapSecondary();
-      this.mapSecondaryRetryAt = 0;
-      ++this.mapRequestGeneration;
-    }
-    if (!keepVoicePlan) {
-      ++this.controlGeneration;
-      this.pressedKey = '';
-      const manualStop = this.stopCurrent();
-      const autoStop = this.stopAutonomy();
-      await manualStop;
-      await autoStop;
-    }
-    if (this.disposed || transition !== this.modeGeneration || this.activeMode !== target) { return; }
+  private onDriveShown(): void {
+    this.driveOpen = true;
+    this.mapPageActive = false;
+    this.syncMapSecondary();
+  }
 
-    if (target === 3) {
-      if (!this.voiceQueueRunning) {
-        this.voiceCommandText = this.connected && this.previewReady ? '正在启动离线语音识别…' :
-          (!this.connected ? '小车未连接，连接后自动或点击开始聆听' : '等待实时视频画面就绪');
-      }
-      if (this.connected && this.previewReady) { await this.toggleVoiceMode(); }
-    } else if (target === 1) {
-      if (!this.voiceMapGoal && !this.voiceNavOperationId) {
-        this.autonomyMessage = '';
-        this.mapGoal = null;
-        this.mapPath = [];
-        this.mapLocalPath = [];
-        this.mapSpeed = 80;
-      }
-      this.mapPageActive = true;
-      ++this.mapRequestGeneration;
+  private closeDrive(): void {
+    this.stopDriveControl();
+    if (!this.pageStack.getAllPathName().includes('Drive')) {
+      this.driveOpen = false;
+      this.mapPageActive = !this.galleryOpen;
       this.syncMapSecondary();
-    } else if (target === 4 && !this.voiceQueueRunning && !this.voiceNavOperationId) {
-      this.autonomyMessage = this.connected ?
-        (this.modelReady ? '巡检模式就绪，点击“开始巡检”启动' : '巡检模型离线') : '巡检模式预览 · 小车未连接';
     }
   }
 
-  private async openMap(): Promise<void> {
-    Haptics.hard();
-    await this.selectMode(1);
+  private backFromDrive(): void {
+    this.stopDriveControl();
+    this.pageStack.pop();
+  }
+
+  private closeGallery(): void {
+    if (!this.pageStack.getAllPathName().includes('Gallery')) {
+      this.galleryOpen = false;
+      this.mapPageActive = !this.driveOpen;
+      this.syncMapSecondary();
+    }
+  }
+
+  private patrolMapBlocked(): void {
+    this.showConnectionToast('巡检中，请先停止巡检再选择目的地');
   }
 
   private async requestMapTarget(goal: MapPoint): Promise<void> {
     if (!this.mapPageActive || this.autonomyBusy || this.pendingNavStop) { return; }
+    if (this.patrolMode) {
+      this.patrolMapBlocked();
+      return;
+    }
     if (!RoomMap.isActivityPoint(goal)) { this.invalidMapTarget(); return; }
     this.voiceMapGoal = false;
     this.mapGoal = goal;
@@ -400,40 +392,29 @@ struct Index {
     this.mapSpeed = Math.max(0, Math.min(100, Math.round(value)));
   }
 
-  private async switchMapCamera(): Promise<void> {
-    if (this.autonomyBusy || !this.mapPageActive) { return; }
-    if (this.voiceQueueRunning || this.voiceNavOperationId) {
-      this.showConnectionToast('请先停止当前语音任务');
-      return;
-    }
-    const request = ++this.mapRequestGeneration;
-    if (this.connected && (this.cameraSource === 'astra' ? !this.orangePiReady : !this.astraReady)) {
-      this.showConnectionToast('目标摄像头离线');
-      return;
-    }
-    if (this.autonomyId && !await this.stopAutonomy()) { return; }
-    if (!this.mapPageActive || request !== this.mapRequestGeneration) { return; }
-    await this.switchCamera();
-    if (this.connected) { this.autonomyMessage = '已停止 · 点击地图导航'; }
-  }
-
-  private leaveMap(): void {
-    this.mapPageActive = false;
-    this.stopMapSecondary();
-    this.mapSecondaryRetryAt = 0;
-    ++this.mapRequestGeneration;
-    this.stopAutonomy();
-  }
-
   private stopMap(): void {
     ++this.mapRequestGeneration;
     this.emergencyStop();
     // A stop is confirmed only by the vehicle response.
   }
 
-  private async selectVoiceMode(): Promise<void> {
-    if (this.activeMode === 3 && this.voiceMode) { await this.selectMode(2); return; }
-    await this.selectMode(3);
+  private async toggleVoiceOverlay(): Promise<void> {
+    if (this.driveOpen) { return; }
+    if (this.voicePanelOpen || this.voiceMode) {
+      this.closeVoiceOverlay();
+      return;
+    }
+    this.voicePanelOpen = true;
+    if (this.connected && this.previewReady) {
+      await this.toggleVoiceMode();
+    } else if (!this.voiceQueueRunning) {
+      this.voiceCommandText = !this.connected ? '小车未连接，连接后点击开启麦克风' : '等待实时视频画面就绪';
+    }
+  }
+
+  private closeVoiceOverlay(): void {
+    this.voicePanelOpen = false;
+    this.exitVoiceMode(true, false, true);
   }
 
   private async startVoiceListening(): Promise<void> {
@@ -469,11 +450,110 @@ struct Index {
       this.showUnavailable();
       return;
     }
-    if (!this.previewReady) {
-      this.showConnectionToast('等待实时视频就绪');
+    if (!this.hasPatrolPreview()) {
+      this.showConnectionToast('等待 Astra+ 实时画面');
       return;
     }
+    if (this.patrolRouteConfigured === false) {
+      this.showConnectionToast('车端尚未配置巡检路线');
+      return;
+    }
+    if (!this.hasFreshMapPose()) { this.showConnectionToast('等待小车定位'); return; }
+    this.lastDetectionId = '';
+    this.lastDetectionText = '';
+    this.mapGoal = null;
     await this.startAutonomy('patrol');
+  }
+
+  private canStartPatrol(): boolean {
+    return this.connected && this.modelReady && this.hasPatrolPreview() && this.mapPose !== null &&
+      this.patrolRouteConfigured !== false && !this.navigationRunning && !this.localizationResetBusy &&
+      !this.pendingNavStop && !this.motionFault;
+  }
+
+  private hasPatrolPreview(): boolean {
+    return this.astraReady && this.previewReady && (this.cameraSource === 'astra' || this.mapSecondaryFrame !== undefined);
+  }
+
+  private patrolStatusText(): string {
+    if (this.pendingNavStop || this.autonomyBusy || this.patrolMode) { return this.autonomyMessage; }
+    if (!this.connected) { return '小车未连接'; }
+    if (this.patrolRouteConfigured === false) { return '车端尚未配置巡检路线'; }
+    if (!this.hasPatrolPreview()) { return '等待 Astra+ 实时画面'; }
+    if (!this.modelReady) { return '巡检模型未就绪'; }
+    if (this.mapPose === null) { return '等待小车定位'; }
+    if (this.navigationRunning) { return '小车正在导航'; }
+    return this.autonomyMessage || '等待开始巡检';
+  }
+
+  private clearPatrolDetection(status: string = ''): void {
+    this.patrolDetectionExpires = 0;
+    if (this.patrolPeople.length > 0) { this.patrolPeople = []; }
+    if (this.patrolPositionedPeople.length > 0) { this.patrolPositionedPeople = []; }
+    this.patrolDetectionStatus = status;
+  }
+
+  private async pollPatrolDetection(): Promise<void> {
+    if (!this.connected || !this.astraReady || this.galleryOpen) {
+      this.clearPatrolDetection();
+      return;
+    }
+    const started = Date.now();
+    if (this.patrolDetectionExpires > 0 && started >= this.patrolDetectionExpires) {
+      this.clearPatrolDetection('等待最新人员检测');
+    }
+    const key = `${this.connectionGeneration}:${this.modeGeneration}`;
+    if (this.patrolDetectionRequest === key) { return; }
+    this.patrolDetectionRequest = key;
+    try {
+      const data = await this.api.patrolDetection();
+      if (!this.connected || !this.astraReady || this.galleryOpen ||
+        key !== `${this.connectionGeneration}:${this.modeGeneration}`) { return; }
+      if (!data.available) { this.clearPatrolDetection('车端未提供实时人员检测'); return; }
+      if (!data.ready || data.age_ms === null || !Number.isFinite(data.age_ms) || data.age_ms < 0 ||
+        Date.now() >= started + 2000 - data.age_ms || !Array.isArray(data.boxes)) {
+        this.clearPatrolDetection('等待最新人员检测');
+        return;
+      }
+      this.patrolDetectionExpires = started + 2000 - data.age_ms;
+      const mapMatches = data.mapId === RoomMap.id;
+      this.patrolPeople = this.validPatrolBoxes(data.boxes, mapMatches);
+      const positionAge = data.position_age_ms;
+      const mapBoxes = Array.isArray(data.positioned_boxes) && typeof positionAge === 'number' &&
+        Number.isFinite(positionAge) && positionAge >= 0 && Date.now() < started + 1400 - positionAge ?
+        this.validPatrolBoxes(data.positioned_boxes, mapMatches) : this.patrolPeople;
+      this.patrolPositionedPeople = mapBoxes.filter((person: PhonePersonBox) => person.position !== undefined);
+      const count = this.patrolPeople.length;
+      const located = this.patrolPositionedPeople.length;
+      this.patrolDetectionStatus = count === 0 ? (located > 0 ? `地图最近定位 ${located} 人` : '未检测到人员') :
+        `检测到 ${count} 人 · ${located > 0 ? `地图定位 ${located} 人` : '人员位置待测距'}`;
+    } catch (error) {
+      if (this.connected && !this.galleryOpen && key === `${this.connectionGeneration}:${this.modeGeneration}`) {
+        this.clearPatrolDetection('实时检测暂不可用');
+      }
+    } finally {
+      if (this.patrolDetectionRequest === key) { this.patrolDetectionRequest = ''; }
+    }
+  }
+
+  private validPatrolBoxes(boxes: PhonePersonBox[], mapMatches: boolean): PhonePersonBox[] {
+    const people: PhonePersonBox[] = [];
+    boxes.forEach((person: PhonePersonBox) => {
+      if (!person || person.label !== 'person' || !Number.isFinite(person.confidence) ||
+        person.confidence < 0 || person.confidence > 1 || !Array.isArray(person.box) || person.box.length !== 4 ||
+        !person.box.every((v: number) => Number.isFinite(v) && v >= 0 && v <= 1) ||
+        person.box[0] >= person.box[2] || person.box[1] >= person.box[3]) { return; }
+      const point = person.position;
+      if (mapMatches && point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+        const uv = RoomMap.toImage(point);
+        if (uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1) {
+          people.push(person);
+          return;
+        }
+      }
+      people.push({ label: person.label, confidence: person.confidence, box: person.box });
+    });
+    return people;
   }
 
   private hasFreshMapPose(): boolean {
@@ -526,7 +606,7 @@ struct Index {
       this.autonomyBusy = false;
       this.patrolMode = kind === 'patrol';
       this.navigationRunning = kind === 'navigation';
-      if (kind === 'navigation') { this.applyNavigationSnapshot(result); }
+      this.applyNavigationSnapshot(result);
       this.autonomyMessage = kind === 'patrol' ? '巡检模式已启动' :
         PhoneApi.autonomyMessage(result.code, result.message, '正在前往目的地');
       this.message = this.autonomyMessage;
@@ -572,7 +652,7 @@ struct Index {
         !['running', 'arrived', 'failed', 'stopped'].includes(result.state)) {
         throw new Error('自动任务状态无效');
       }
-      if (isNav && !this.applyNavigationSnapshot(result)) { return; }
+      if (!this.applyNavigationSnapshot(result)) { return; }
       if (result.state !== 'running') {
         if (this.autonomyTimer >= 0) { clearInterval(this.autonomyTimer); this.autonomyTimer = -1; }
         this.autonomyId = '';
@@ -581,8 +661,10 @@ struct Index {
         this.patrolMode = false;
         this.mapPath = [];
         this.mapLocalPath = [];
+        if (!isNav) { this.mapGoal = null; }
         this.autonomyMessage = PhoneApi.autonomyMessage(result.code, result.message,
-          result.state === 'arrived' ? '已到达目的地' : (result.state === 'stopped' ? '已停止' : '导航失败'));
+          result.state === 'arrived' ? '已到达目的地' :
+            (result.state === 'stopped' ? '已停止' : (isNav ? '导航失败' : '巡检失败')));
         this.notifyAutonomyStatus(id, result.state, result.code, this.autonomyMessage);
         this.finishVoiceNavigation(id, result);
       } else {
@@ -664,6 +746,7 @@ struct Index {
     const boot = this.bootId;
     const wasPreview = this.patrolMode && !id;
     const wasNav = this.autonomyKind === 'navigation' || this.navigationRunning;
+    if (this.autonomyKind === 'patrol') { this.mapGoal = null; }
     this.autonomyId = '';
     this.autonomyKind = '';
     this.patrolMode = false;
@@ -938,15 +1021,16 @@ struct Index {
   }
 
   private openGallery(): void {
-    if (this.pageStack.size() > 0) { return; }
-    this.exitVoiceMode(false);
+    if (this.galleryOpen) { return; }
+    this.voicePanelOpen = false;
+    this.exitVoiceMode(false, false, false);
     this.stopAutonomy();
-    // The driving surface is hidden by a destination, so release any held command first.
-    ++this.controlGeneration;
-    this.pressedKey = '';
-    this.stopCurrent();
-    this.refreshCaptures();
+    // The control surface is hidden by a destination, so release any held command first.
+    this.stopDriveControl();
     this.galleryOpen = true;
+    this.mapPageActive = false;
+    this.stopMapSecondary();
+    this.refreshCaptures();
     this.pageStack.pushPathByName('Gallery', null);
   }
 
@@ -962,21 +1046,9 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    if (this.showConnection || this.galleryOpen || this.pageStack.size() > 0) { return false; }
-    if (this.voiceMode || this.activeMode === 3) {
-      this.exitVoiceMode(true, true, true);
-      return true;
-    }
-    if (this.patrolMode || this.activeMode === 4) {
-      this.selectMode(2);
-      return true;
-    }
-    if (this.mapPageActive || this.activeMode === 1) {
-      this.selectMode(2);
-      return true;
-    }
-    if (this.activeMode === 0) {
-      this.selectMode(2);
+    if (this.showConnection || this.galleryOpen || this.driveOpen || this.pageStack.size() > 0) { return false; }
+    if (this.voicePanelOpen || this.voiceMode) {
+      this.closeVoiceOverlay();
       return true;
     }
     return false;
@@ -1093,7 +1165,7 @@ struct Index {
     if (this.speedTimer >= 0) { clearTimeout(this.speedTimer); this.speedTimer = -1; }
   }
 
-  private exitVoiceMode(feedback: boolean = true, returnToDrive: boolean = true,
+  private exitVoiceMode(feedback: boolean = true, closePanel: boolean = false,
     preserveAcceptedPlan: boolean = false): void {
     const keepPlan = preserveAcceptedPlan && (this.voiceQueueRunning || this.voiceNavOperationId.length > 0);
     const wasListening = this.voiceMode;
@@ -1114,9 +1186,8 @@ struct Index {
       this.voiceListening = false;
       if (wasListening) { this.voiceRecognition.stop(); }
     }
-    if (returnToDrive && this.activeMode === 3) {
-      this.activeMode = 2;
-      this.syncTabsIndex(2);
+    if (closePanel) {
+      this.voicePanelOpen = false;
     }
     if (wasListening && feedback) { Haptics.hard(); }
     if (!this.disposed && wasListening) {
@@ -1125,7 +1196,7 @@ struct Index {
   }
 
   private async toggleVoiceMode(): Promise<void> {
-    if (this.voiceMode) { this.exitVoiceMode(true, true, true); return; }
+    if (this.voiceMode) { this.exitVoiceMode(true, false, true); return; }
     Haptics.hard();
     if (!this.connected || !this.previewReady) { this.showUnavailable(); return; }
     const current = ++this.voiceGeneration;
@@ -1540,6 +1611,7 @@ struct Index {
 
   private async pollStatus(): Promise<void> {
     if (!this.connected) { return; }
+    this.pollPatrolDetection();
     if (this.mapPose !== null && !this.hasFreshMapPose()) {
       this.mapPose = null;
       if (this.autonomyKind === 'navigation' && this.navigationRunning) {
@@ -1581,6 +1653,7 @@ struct Index {
     }
     this.vehicleControlBusy = status.controlBusy === true || status.moving === true;
     this.localizationResetAvailable = status.map?.mapId === RoomMap.id && status.map?.localizationResetAvailable === true;
+    this.patrolRouteConfigured = status.map?.mapId === RoomMap.id ? status.map?.patrolRouteConfigured : undefined;
     if (syncSpeed && !this.speedPending && this.speedTimer < 0 && !this.speedBusy) {
       this.speed = status.speed;
       this.speedDesired = status.speed;
@@ -1676,14 +1749,16 @@ struct Index {
         this.voiceCommandText = '车端当前无导航任务，后续指令已取消';
       }
     }
+    if (this.patrolMode && auto?.kind === 'patrol' && auto?.operationId === this.autonomyId &&
+      (auto.state === 'armed' || auto.state === 'running')) {
+      this.applyNavigationSnapshot(auto);
+    }
     if (this.patrolMode && status.detection && status.detection.operationId === this.autonomyId &&
       status.detection.eventId !== this.lastDetectionId) {
       this.lastDetectionId = status.detection.eventId;
-      this.lastDetectionText = status.detection.message;
-      const now = new Date();
-      const pad = (n: number): string => n < 10 ? `0${n}` : `${n}`;
-      this.lastDetectionTime = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-      this.showConnectionToast('巡检：' + status.detection.message);
+      this.lastDetectionText = status.detection.message.replace('发现疑似陌生人员', '巡检发现人员');
+      Haptics.hard();
+      this.showConnectionToast(this.lastDetectionText, 2500);
     }
     if (this.autonomyId && this.autonomyKind === 'patrol' && !this.modelReady) { this.stopAutonomy(); }
     const radar = RadarPresentation.read(status.lidar);
@@ -1780,7 +1855,8 @@ struct Index {
     this.lastDetectionId = '';
     this.lastAutonomyToastKey = '';
     this.lastDetectionText = '';
-    this.lastDetectionTime = '';
+    this.patrolRouteConfigured = undefined;
+    this.clearPatrolDetection();
     this.lidarReady = false;
     this.lidarPoints = 0;
     this.radarFreshness = '等待扫描';
@@ -2053,12 +2129,12 @@ struct Index {
     } catch (error) { this.message = `下载失败：${(error as Error).message}`; }
   }
 
-  private async capture(): Promise<boolean> {
+  private async capture(source: string = this.cameraSource): Promise<boolean> {
     if (!this.connected) { this.showUnavailable(); return false; }
     if (this.captureBusy || !this.captureStore) { return false; }
     this.captureBusy = true;
     try {
-      const capture = await this.api.capture(this.dualCamera ? this.cameraSource : '');
+      const capture = await this.api.capture(this.dualCamera ? source : '');
       this.message = `车端已保存 ${capture.captureId}，正在下载…`;
       const jpeg = await this.api.downloadCapture(capture.captureId);
       this.captureStore.save(jpeg);
@@ -2202,20 +2278,9 @@ struct Index {
       });
   }
 
-  private tabBarSymbol(icon: Resource, selectedColor: ResourceColor, normalColor: ResourceColor): TabBarSymbol {
-    return {
-      normal: new SymbolGlyphModifier(icon).fontColor([normalColor]),
-      selected: new SymbolGlyphModifier(icon).fontColor([selectedColor])
-    };
-  }
-
-  private landscapePadInset(): number {
-    return Math.min(28, Math.max(12, this.pictureHeight() * 0.045));
-  }
-
   private landscapeControlWidth(): number {
     return Math.min(440, Math.max(240, this.surfaceWidth() - Math.max(12, this.safeLeft) -
-      Math.max(12, this.safeRight) - 296));
+      Math.max(12, this.safeRight) - 240));
   }
 
   @Builder
@@ -2223,698 +2288,208 @@ struct Index {
     if (name === 'Gallery') {
       CaptureGallery({
         items: this.captures,
+        isLandscape: this.isLandscape,
+        safeLeft: this.safeLeft,
+        safeRight: this.safeRight,
+        safeBottom: this.safeBottom,
         onRemove: (itemName: string) => this.removeCapture(itemName),
         onDownload: (item: CaptureItem) => this.downloadCapture(item),
-        onClose: () => { this.galleryOpen = false; }
+        onClose: () => this.closeGallery()
+      })
+    } else if (name === 'Drive') {
+      DriveScreen({
+        cameraFrame: $cameraFrame,
+        isLandscape: this.isLandscape,
+        connected: this.connected,
+        cameraStatus: this.cameraStatus,
+        cameraSource: this.cameraSource,
+        cameraLabel: this.cameraLabel(),
+        previewFps: this.previewFps,
+        lidarReady: this.lidarReady,
+        frontMm: this.frontMm,
+        leftMm: this.sector270Mm,
+        rightMm: this.sector90Mm,
+        people: this.patrolPeople,
+        activeKey: this.activeKey,
+        sliderSpeed: this.sliderSpeed,
+        captureBusy: this.captureBusy,
+        message: this.message,
+        safeTop: this.safeTop,
+        safeBottom: this.safeBottom,
+        safeLeft: this.safeLeft,
+        safeRight: this.safeRight,
+        surfaceWidth: this.surfaceWidth(),
+        surfaceHeight: this.surfaceHeight(),
+        pictureWidth: this.pictureWidth(),
+        pictureHeight: this.pictureHeight(),
+        padSize: this.padSize(),
+        canStart: (key: string) => this.pressedKey.length === 0,
+        onStart: (key: string) => this.beginAction(key, true),
+        onEnd: (key: string) => this.endAction(key),
+        onStop: () => { Haptics.hard(); this.emergencyStop(); },
+        onSpeedChange: (value: number) => this.changeSpeed(value),
+        onCapture: () => { Haptics.hard(); this.capture(); },
+        onSwitchCamera: () => this.switchCamera(),
+        onOpenConnection: () => this.openConnectionSheet(),
+        onOpenGallery: () => this.openGallery(),
+        onUnavailable: () => this.showUnavailable(),
+        onBack: () => this.backFromDrive(),
+        onShown: () => this.onDriveShown(),
+        onWillDisappear: () => this.stopDriveControl(),
+        onClose: () => this.closeDrive()
       })
     }
   }
 
   @Builder
-  private PortraitCameraCard() {
-    Stack({ alignContent: Alignment.Center }) {
-      if (this.connected && this.cameraStatus === 'live' && this.cameraFrame !== undefined) {
-        Image(this.cameraFrame).width('100%').height('100%').objectFit(ImageFit.Contain).draggable(false)
-      } else {
-        Column({ space: 5 }) {
-          Text('监看画面').fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('app.color.camera_text'))
-          Text(this.connected ? '摄像头暂不可用' : '连接小车后显示实时画面')
-            .fontSize(12).fontColor($r('app.color.camera_hint'))
-        }
-      }
-      RadarWarningHud({ scanning: this.lidarReady,
-        frontMm: this.frontMm, leftMm: this.sector270Mm, rightMm: this.sector90Mm,
-        pictureWidth: this.portraitPreviewWidth, pictureHeight: this.portraitPreviewWidth * 9 / 16,
-        ringWidth: this.portraitPreviewWidth * 0.62 })
-      Text(this.captureBusy ? '保存中…' : `${this.cameraLabel()} · ${this.previewFps} FPS · 轻触截图`)
-        .fontSize(10).fontColor($r('app.color.white'))
-        .padding({ left: 8, right: 8, top: 5, bottom: 5 })
-        .backgroundColor('#880B1622').borderRadius(10)
-        .border({ width: 0.5, color: '#33FFFFFF' })
-        .position({ x: 10, y: 10 }).hitTestBehavior(HitTestMode.None)
-      Row() {}.width('100%').height('100%')
-        .accessibilityText('截图')
-        .accessibilityDescription('轻触拍摄当前画面并保存到图库')
-        .onClick(() => { Haptics.hard(); this.capture(); })
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        SymbolGlyph($r('sys.symbol.arrow_triangle_2_circlepath_camera')).fontSize(18).fontColor([Color.White])
-      }.width(36).height(36).backgroundColor('#880B1622')
-        .border({ width: 0.5, color: '#33FFFFFF' })
-        .scale({ x: this.pressedAction === 'portrait_cam_switch' ? 0.94 : 1,
-          y: this.pressedAction === 'portrait_cam_switch' ? 0.94 : 1 })
-        .animation({ duration: 120, curve: Curve.EaseOut })
-        .visualEffect(this.actionEffect('portrait_cam_switch').buildEffect())
-        .accessibilityText('切换摄像头')
-        .position({ x: Math.max(10, this.portraitPreviewWidth - 46), y: 10 })
-        .onTouch((event: TouchEvent) => {
-          if (event.type === TouchType.Down) { this.pressedAction = 'portrait_cam_switch'; }
-          if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-        })
-        .onClick(() => {
-          if (this.activeMode === 1) { this.switchMapCamera(); } else { this.switchCamera(); }
-        })
-    }
-    .width('100%').aspectRatio(16 / 9).backgroundColor($r('app.color.camera_background')).borderRadius(18)
-    .scale({ x: this.previewPressed ? 0.985 : 1, y: this.previewPressed ? 0.985 : 1 })
-    .animation({ duration: 120, curve: Curve.EaseOut })
-    .visualEffect(new hdsEffect.HdsEffectBuilder()
-      .pressShadow(this.previewPressed ? hdsEffect.PressShadowType.BLEND_WHITE : hdsEffect.PressShadowType.NONE)
-      .pointLight({ illuminatedType: hdsEffect.PointLightIlluminatedType.BORDER_CONTENT,
-        options: { color: '#FFFFFF', intensity: this.previewPressed ? 7 : 0, height: 100 } }).buildEffect())
-    .clip(true)
-    .onAreaChange((_oldValue: Area, newValue: Area) => {
-      const width: number = Number(newValue.width);
-      if (Number.isFinite(width) && width > 0) { this.portraitPreviewWidth = width; }
-    })
-    .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) { this.previewPressed = true; }
-      if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.previewPressed = false; }
+  private MapWorkspace(landscape: boolean) {
+    MapScreen({
+      landscape: landscape,
+      patrolRunning: this.patrolMode,
+      canStartPatrol: this.canStartPatrol(),
+      voiceActive: this.voicePanelOpen || this.voiceMode,
+      voiceListening: this.voiceListening,
+      people: this.patrolPeople,
+      positionedPeople: this.patrolPositionedPeople,
+      detectionStatus: this.patrolDetectionStatus,
+      lastDetection: this.lastDetectionText,
+      onTogglePatrol: () => this.togglePatrol(),
+      connected: this.connected,
+      pose: this.mapPose,
+      goal: this.mapGoal,
+      path: this.mapPath,
+      localPath: this.mapLocalPath,
+      safetyWarning: this.mapSafetyWarning,
+      obstacles: this.mapObstacles,
+      speed: this.mapSpeed,
+      cameraFrame: $cameraFrame,
+      secondaryCameraFrame: $mapSecondaryFrame,
+      secondaryPreviewFps: this.mapSecondaryFps,
+      cameraSource: this.cameraSource,
+      astraReady: this.astraReady,
+      orangePiReady: this.orangePiReady,
+      cameraStatus: this.cameraStatus,
+      previewFps: this.previewFps,
+      lidarReady: this.lidarReady,
+      frontMm: this.frontMm,
+      leftMm: this.sector270Mm,
+      rightMm: this.sector90Mm,
+      captureBusy: this.captureBusy,
+      running: this.patrolMode || this.navigationRunning,
+      busy: this.autonomyBusy,
+      status: this.patrolMode ? this.patrolStatusText() :
+        (this.navigationRunning || this.pendingNavStop || this.autonomyMessage.length > 0 ?
+          this.autonomyMessage : this.patrolStatusText()),
+      onTarget: (goal: MapPoint) => this.requestMapTarget(goal),
+      onInvalidTarget: () => this.invalidMapTarget(),
+      onPatrolMapBlocked: () => this.patrolMapBlocked(),
+      onSpeed: (value: number) => this.changeMapSpeed(value),
+      onStop: () => this.stopMap(),
+      onToggleVoice: () => { this.toggleVoiceOverlay(); },
+      onOpenDrive: () => this.openDrive(),
+      onOpenConnection: () => this.openConnectionSheet(),
+      onOpenGallery: () => this.openGallery(),
+      onCapture: (source: string) => { this.capture(source); }
     })
   }
 
   @Builder
-  private LandscapeHome() {
-    Stack({ alignContent: Alignment.Center }) {
-      if (this.activeMode === 1) {
-        // Unified landscape Map split workspace below the shared mode bar.
-        Column() {
-          MapScreen({
-            landscape: true,
-            connected: this.connected,
-            pose: this.mapPose,
-            goal: this.mapGoal,
-            path: this.mapPath,
-            localPath: this.mapLocalPath,
-            safetyWarning: this.mapSafetyWarning,
-            obstacles: this.mapObstacles,
-            speed: this.mapSpeed,
-            cameraFrame: $cameraFrame,
-            secondaryCameraFrame: $mapSecondaryFrame,
-            secondaryPreviewFps: this.mapSecondaryFps,
-            cameraSource: this.cameraSource,
-            astraReady: this.astraReady,
-            orangePiReady: this.orangePiReady,
-            cameraStatus: this.cameraStatus,
-            previewFps: this.previewFps,
-            lidarReady: this.lidarReady,
-            frontMm: this.frontMm,
-            leftMm: this.sector270Mm,
-            rightMm: this.sector90Mm,
-            running: this.navigationRunning,
-            busy: this.autonomyBusy,
-            status: this.autonomyMessage,
-            onTarget: (goal: MapPoint) => this.requestMapTarget(goal),
-            onInvalidTarget: () => this.invalidMapTarget(),
-            onSpeed: (value: number) => this.changeMapSpeed(value),
-            onCameraSwitch: () => this.switchMapCamera(),
-            onStop: () => this.stopMap()
-          })
-        }
-        .width('100%').height('100%')
-        .padding({
-          top: Math.max(8, this.safeTop) + 46,
-          bottom: Math.max(10, this.safeBottom),
-          left: Math.max(12, this.safeLeft),
-          right: Math.max(12, this.safeRight)
-        })
-        .backgroundColor(Color.Black)
-      } else if (this.activeMode === 0) {
-        // Unified landscape Modeling split view: live camera + RadarWarningHud on left, 3D/2D model panel on right.
-        Row({ space: 10 }) {
-          Stack({ alignContent: Alignment.BottomStart }) {
-            if (this.connected && this.cameraStatus === 'live' && this.cameraFrame !== undefined) {
-              Image(this.cameraFrame).width('100%').height('100%').objectFit(ImageFit.Contain)
-                .draggable(false).hitTestBehavior(HitTestMode.None)
-            } else {
-              Column({ space: 6 }) {
-                SymbolGlyph($r('sys.symbol.camera_slash')).fontSize(28).fontColor(['#8C9CA8'])
-                Text(this.connected ? '摄像头暂不可用' : '连接小车后显示实时画面')
-                  .fontSize(11).fontColor('#A5B4C1')
-              }.width('100%').height('100%').justifyContent(FlexAlign.Center)
-            }
-            RadarWarningHud({
-              scanning: this.lidarReady,
-              frontMm: this.frontMm,
-              leftMm: this.sector270Mm,
-              rightMm: this.sector90Mm,
-              pictureWidth: this.modelingPreviewWidth,
-              pictureHeight: this.modelingPreviewHeight,
-              ringWidth: Math.min(420, this.modelingPreviewWidth * 0.62)
-            })
-              .position({ x: 0, y: 0 })
-            Text(`${this.cameraLabel()} · ${this.previewFps.toFixed(0)} FPS`)
-              .fontSize(10).fontWeight(FontWeight.Medium).fontColor(Color.White).maxLines(1)
-              .padding({ left: 8, right: 8, top: 5, bottom: 5 }).backgroundColor('#990B1622')
-              .borderRadius(10).border({ width: 0.5, color: '#33FFFFFF' })
-              .margin({ left: 8, bottom: 8 })
-          }
-          .layoutWeight(1.05).height('100%')
-          .backgroundColor('#060B11').borderRadius(14).clip(true)
-          .border({ width: 0.5, color: '#26FFFFFF' })
-          .onAreaChange((_oldValue: Area, newValue: Area) => {
-            const w: number = Number(newValue.width);
-            const h: number = Number(newValue.height);
-            if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
-              this.modelingPreviewWidth = w;
-              this.modelingPreviewHeight = h;
-            }
-          })
-          .accessibilityGroup(true)
-          .accessibilityText(`${this.cameraLabel()} 实时摄像头画面`)
-
-          Column() {
-            ModelingPanel({
-              connected: this.connected,
-              astraReady: this.astraReady,
-              lidarReady: this.lidarReady,
-              frontMm: this.frontMm,
-              landscape: true
-            })
-          }.layoutWeight(1).height('100%')
-        }
-        .width('100%').height('100%')
-        .padding({
-          top: Math.max(8, this.safeTop) + 46,
-          bottom: Math.max(10, this.safeBottom),
-          left: Math.max(12, this.safeLeft),
-          right: Math.max(12, this.safeRight)
-        })
-        .backgroundColor(Color.Black)
-      } else {
-        // Centered 16:9 camera feed with unified dark-glass controls across Drive, Voice, and Patrol.
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.connected && this.cameraStatus === 'live' && this.cameraFrame !== undefined) {
-            Image(this.cameraFrame).width('100%').height('100%').objectFit(ImageFit.Contain)
-              .draggable(false).hitTestBehavior(HitTestMode.None)
-          } else {
-            Column({ space: 5 }) {
-              Text('监看画面').fontSize(19).fontWeight(FontWeight.Bold).fontColor(Color.White)
-              Text(this.connected ? '摄像头暂不可用' : '连接小车后显示实时画面')
-                .fontSize(12).fontColor('#B8C8D2')
-            }
-          }
-          RadarWarningHud({ scanning: this.lidarReady,
-            frontMm: this.frontMm, leftMm: this.sector270Mm, rightMm: this.sector90Mm,
-            pictureWidth: this.pictureWidth(), pictureHeight: this.pictureHeight(),
-            ringWidth: Math.min(560, this.pictureWidth() * 0.62) })
-        }
-        .width(this.pictureWidth()).height(this.pictureHeight())
-        .backgroundColor(Color.Black).clip(true)
-        .hitTestBehavior(HitTestMode.None)
-
-        if (this.activeMode === 2) {
-          // Drive mode: left & right circular pads + bottom-center speed/status capsule
-          Row() {
-            LandscapeControlPad({
-              padDiameter: this.padSize(), drive: true, activeKey: this.activeKey,
-              canStart: (key: string) => this.pressedKey.length === 0,
-              onStart: (key: string) => { Haptics.soft(); this.beginAction(key, true); },
-              onEnd: (key: string) => this.endAction(key),
-              onStop: () => { Haptics.hard(); this.emergencyStop(); }
-            })
-            Column({ space: 4 }) {
-              Row({ space: 8 }) {
-                Text(`速度 ${this.sliderSpeed}`)
-                  .width(50).fontSize(11).fontWeight(FontWeight.Bold).fontColor(Color.White)
-                Slider({ value: this.sliderSpeed, min: 0, max: 100, step: 1, style: SliderStyle.OutSet })
-                  .layoutWeight(1).height(28).trackThickness(3).blockSize({ width: 13, height: 13 })
-                  .selectedColor('#62E6A7').blockColor(Color.White).trackColor('#44FFFFFF')
-                  .accessibilityText(`行驶速度 ${this.sliderSpeed}`)
-                  .onChange((value: number) => {
-                    if (Date.now() - this.lastLandscapeSliderVibration > 80) {
-                      Haptics.soft();
-                      this.lastLandscapeSliderVibration = Date.now();
-                    }
-                    this.changeSpeed(value);
-                  })
-              }
-              .width('100%').height(34).padding({ left: 12, right: 12 })
-              .backgroundColor('#B30B1622').borderRadius(17)
-              .border({ width: 0.5, color: '#33FFFFFF' })
-              Text(this.message)
-                .fontSize(10).fontColor('#D6E2EC').maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .padding({ left: 10, right: 10, top: 3, bottom: 3 })
-                .backgroundColor('#800B1622').borderRadius(10)
-            }
-            .width(Math.min(280, Math.max(150, this.surfaceWidth() - Math.max(12, this.safeLeft) -
-              Math.max(12, this.safeRight) - 2 * this.padSize() - 28)))
-            .alignItems(HorizontalAlign.Center)
-            .margin({ bottom: 4 })
-            LandscapeControlPad({
-              padDiameter: this.padSize(), drive: false, activeKey: this.activeKey, captureBusy: this.captureBusy,
-              canStart: (key: string) => this.pressedKey.length === 0,
-              onStart: (key: string) => { Haptics.soft(); this.beginAction(key, true); },
-              onEnd: (key: string) => this.endAction(key),
-              onCapture: () => { Haptics.hard(); this.capture(); }
-            })
-          }
-          .width('100%').height('100%')
-          .justifyContent(FlexAlign.SpaceBetween)
-          .alignItems(VerticalAlign.Bottom)
-          .padding({
-            left: Math.max(14, this.safeLeft),
-            right: Math.max(14, this.safeRight),
-            bottom: Math.max(12, this.safeBottom)
-          })
-          .hitTestBehavior(HitTestMode.Transparent)
-        } else if (this.activeMode === 3) {
-          // Voice mode: bottom-left emergency stop, bottom-center voice glass dock, bottom-right mic toggle & capture
-          Row({ space: 10 }) {
-            Button('停车 · 急停').width(116).height(44).fontSize(13).fontWeight(FontWeight.Bold)
-              .fontColor(Color.White).backgroundColor('#E6D94040').borderRadius(14)
-              .scale({ x: this.pressedAction === 'land_voice_stop' ? 0.96 : 1,
-                y: this.pressedAction === 'land_voice_stop' ? 0.96 : 1 })
-              .animation({ duration: 120, curve: Curve.EaseOut })
-              .visualEffect(this.actionEffect('land_voice_stop').buildEffect())
-              .accessibilityText('停车急停')
-              .onTouch((event: TouchEvent) => {
-                if (event.type === TouchType.Down) { this.pressedAction = 'land_voice_stop'; }
-                if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-              })
-              .onClick(() => { Haptics.hard(); this.emergencyStop(); })
-            Scroll() {
-              VoiceControlPanel({
-                listening: this.voiceListening,
-                connected: this.connected,
-                previewReady: this.previewReady,
-                transcript: this.voiceTranscript,
-                command: this.voiceCommandText,
-                plan: this.voicePlanText,
-                compact: true,
-                captureBusy: this.captureBusy,
-                needsConfirmation: this.voiceNeedsConfirmation,
-                parsing: this.voiceParsing,
-                onConfirm: () => { this.executeVoiceCommand('确认执行'); },
-                onCancel: () => { Haptics.hard(); this.emergencyStop(); },
-                onCapture: () => { Haptics.hard(); this.capture(); },
-                onToggleListening: () => this.toggleVoiceListening(),
-                onOpenConnection: () => this.openConnectionSheet()
-              })
-            }
-            .width(this.landscapeControlWidth())
-            .constraintSize({ maxHeight: Math.max(120, this.surfaceHeight() - Math.max(8, this.safeTop) - 72) })
-            .scrollBar(BarState.Off)
-            Column({ space: 8 }) {
-              if (!this.connected) {
-                Button('连接小车').width(112).height(38).fontSize(12).fontWeight(FontWeight.Bold)
-                  .fontColor(Color.White).backgroundColor($r('app.color.accent_green')).borderRadius(12)
-                  .scale({ x: this.pressedAction === 'land_voice_conn' ? 0.96 : 1,
-                    y: this.pressedAction === 'land_voice_conn' ? 0.96 : 1 })
-                  .animation({ duration: 120, curve: Curve.EaseOut })
-                  .visualEffect(this.actionEffect('land_voice_conn').buildEffect())
-                  .accessibilityText('连接小车')
-                  .onTouch((event: TouchEvent) => {
-                    if (event.type === TouchType.Down) { this.pressedAction = 'land_voice_conn'; }
-                    if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-                  })
-                  .onClick(() => { Haptics.hard(); this.openConnectionSheet(); })
-              } else {
-                Button(this.voiceListening ? '暂停麦克风' : '开启麦克风')
-                  .width(112).height(38).fontSize(12).fontWeight(FontWeight.Bold)
-                  .fontColor(this.voiceListening ? Color.White : '#0A1822')
-                  .backgroundColor(this.voiceListening ? '#B30E7E96' : '#CC1AD0F1').borderRadius(12)
-                  .border({ width: 0.5, color: '#881AD0F1' })
-                  .enabled(this.voiceListening || this.previewReady)
-                  .scale({ x: this.pressedAction === 'land_voice_mic' ? 0.96 : 1,
-                    y: this.pressedAction === 'land_voice_mic' ? 0.96 : 1 })
-                  .animation({ duration: 120, curve: Curve.EaseOut })
-                  .visualEffect(this.actionEffect('land_voice_mic').buildEffect())
-                  .accessibilityText(this.voiceListening ? '暂停麦克风' : '开启麦克风')
-                  .onTouch((event: TouchEvent) => {
-                    if (event.type === TouchType.Down) { this.pressedAction = 'land_voice_mic'; }
-                    if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-                  })
-                  .onClick(() => this.toggleVoiceListening())
-              }
-              Button(this.captureBusy ? '保存中…' : '截图').width(112).height(44).fontSize(13).fontWeight(FontWeight.Medium)
-                .fontColor(Color.White).backgroundColor('#B30B1622').borderRadius(14)
-                .border({ width: 0.5, color: '#44FFFFFF' })
-                .enabled(this.connected && !this.captureBusy)
-                .scale({ x: this.pressedAction === 'land_voice_cap' ? 0.96 : 1,
-                  y: this.pressedAction === 'land_voice_cap' ? 0.96 : 1 })
-                .animation({ duration: 120, curve: Curve.EaseOut })
-                .visualEffect(this.actionEffect('land_voice_cap').buildEffect())
-                .accessibilityText('截图')
-                .onTouch((event: TouchEvent) => {
-                  if (event.type === TouchType.Down) { this.pressedAction = 'land_voice_cap'; }
-                  if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-                })
-                .onClick(() => { Haptics.hard(); this.capture(); })
-            }.alignItems(HorizontalAlign.End)
-          }
-          .width('100%').height('100%')
-          .justifyContent(FlexAlign.SpaceBetween)
-          .alignItems(VerticalAlign.Bottom)
-          .padding({
-            left: Math.max(14, this.safeLeft),
-            right: Math.max(14, this.safeRight),
-            bottom: Math.max(12, this.safeBottom)
-          })
-          .hitTestBehavior(HitTestMode.Transparent)
-        } else {
-          // Patrol mode: unobstructed center video + bottom-left stop, bottom-center dock, bottom-right action
-          Row({ space: 10 }) {
-            Button('停车 · 急停').width(116).height(44).fontSize(13).fontWeight(FontWeight.Bold)
-              .fontColor(Color.White).backgroundColor('#E6D94040').borderRadius(14)
-              .scale({ x: this.pressedAction === 'land_patrol_stop' ? 0.96 : 1,
-                y: this.pressedAction === 'land_patrol_stop' ? 0.96 : 1 })
-              .animation({ duration: 120, curve: Curve.EaseOut })
-              .visualEffect(this.actionEffect('land_patrol_stop').buildEffect())
-              .accessibilityText('停车急停')
-              .onTouch((event: TouchEvent) => {
-                if (event.type === TouchType.Down) { this.pressedAction = 'land_patrol_stop'; }
-                if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-              })
-              .onClick(() => { Haptics.hard(); this.emergencyStop(); })
-            Column() {
-              PatrolControlPanel({
-                connected: this.connected,
-                previewReady: this.previewReady,
-                modelReady: this.modelReady,
-                running: this.patrolMode,
-                busy: this.autonomyBusy,
-                status: this.autonomyMessage,
-                lastDetection: this.lastDetectionText,
-                lastDetectionTime: this.lastDetectionTime,
-                captureBusy: this.captureBusy,
-                compact: true,
-                onTogglePatrol: () => this.togglePatrol(),
-                onCapture: () => { Haptics.hard(); this.capture(); },
-                onOpenConnection: () => this.openConnectionSheet()
-              })
-            }.width(this.landscapeControlWidth())
-            Column({ space: 8 }) {
-              Button(this.captureBusy ? '保存中…' : '截图').width(112).height(36).fontSize(12).fontWeight(FontWeight.Medium)
-                .fontColor(Color.White).backgroundColor('#B30B1622').borderRadius(12)
-                .border({ width: 0.5, color: '#44FFFFFF' })
-                .enabled(this.connected && !this.captureBusy)
-                .scale({ x: this.pressedAction === 'land_patrol_cap' ? 0.96 : 1,
-                  y: this.pressedAction === 'land_patrol_cap' ? 0.96 : 1 })
-                .animation({ duration: 120, curve: Curve.EaseOut })
-                .visualEffect(this.actionEffect('land_patrol_cap').buildEffect())
-                .accessibilityText('截图')
-                .onTouch((event: TouchEvent) => {
-                  if (event.type === TouchType.Down) { this.pressedAction = 'land_patrol_cap'; }
-                  if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-                })
-                .onClick(() => { Haptics.hard(); this.capture(); })
-              if (!this.connected) {
-                Button('连接小车').width(112).height(44).fontSize(13).fontWeight(FontWeight.Bold)
-                  .fontColor(Color.White).backgroundColor($r('app.color.accent_green')).borderRadius(14)
-                  .scale({ x: this.pressedAction === 'land_patrol_conn' ? 0.96 : 1,
-                    y: this.pressedAction === 'land_patrol_conn' ? 0.96 : 1 })
-                  .animation({ duration: 120, curve: Curve.EaseOut })
-                  .visualEffect(this.actionEffect('land_patrol_conn').buildEffect())
-                  .accessibilityText('连接小车')
-                  .onTouch((event: TouchEvent) => {
-                    if (event.type === TouchType.Down) { this.pressedAction = 'land_patrol_conn'; }
-                    if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-                  })
-                  .onClick(() => { Haptics.hard(); this.openConnectionSheet(); })
-              } else {
-                Button(this.autonomyBusy ? '处理中…' : (this.patrolMode ? '停止巡检' : '开始巡检'))
-                  .width(112).height(44).fontSize(13).fontWeight(FontWeight.Bold)
-                  .fontColor(this.patrolMode ? Color.White : '#101822')
-                  .backgroundColor(this.patrolMode ? '#E69B1A' : '#48EAB0').borderRadius(14)
-                  .enabled(!this.autonomyBusy && (this.patrolMode || (this.modelReady && this.previewReady)))
-                  .scale({ x: this.pressedAction === 'land_patrol_btn' ? 0.96 : 1,
-                    y: this.pressedAction === 'land_patrol_btn' ? 0.96 : 1 })
-                  .animation({ duration: 120, curve: Curve.EaseOut })
-                  .visualEffect(this.actionEffect('land_patrol_btn').buildEffect())
-                  .accessibilityText(this.patrolMode ? '停止巡检' : '开始巡检')
-                  .onTouch((event: TouchEvent) => {
-                    if (event.type === TouchType.Down) { this.pressedAction = 'land_patrol_btn'; }
-                    if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-                  })
-                  .onClick(() => this.togglePatrol())
-              }
-            }.alignItems(HorizontalAlign.End)
-          }
-          .width('100%').height('100%')
-          .justifyContent(FlexAlign.SpaceBetween)
-          .alignItems(VerticalAlign.Bottom)
-          .padding({
-            left: Math.max(14, this.safeLeft),
-            right: Math.max(14, this.safeRight),
-            bottom: Math.max(12, this.safeBottom)
-          })
-          .hitTestBehavior(HitTestMode.Transparent)
-        }
-      }
-
-      // Unified top HUD bar pinned across all 5 landscape modes
-      Column() {
-        LandscapeModeBar({
-          activeMode: this.activeMode,
-          connected: this.connected,
-          cameraLabel: this.cameraLabel(),
-          previewFps: this.previewFps,
-          cameraLive: this.connected && this.cameraStatus === 'live',
-          astraReady: this.astraReady,
-          orangePiReady: this.orangePiReady,
-          compact: this.surfaceWidth() < 840,
-          onSelectMode: (index: number) => { this.selectMode(index); },
-          onSwitchCamera: () => this.switchCamera(),
-          onOpenConnection: () => this.openConnectionSheet(),
-          onOpenGallery: () => this.openGallery()
-        })
-      }
-      .width('100%').height('100%')
-      .justifyContent(FlexAlign.Start)
-      .padding({
-        top: Math.max(8, this.safeTop),
-        left: Math.max(12, this.safeLeft),
-        right: Math.max(12, this.safeRight)
+  private VoiceOverlay(compact: boolean) {
+    Scroll() {
+      VoiceControlPanel({
+        listening: this.voiceListening,
+        connected: this.connected,
+        previewReady: this.previewReady,
+        transcript: this.voiceTranscript,
+        command: this.voiceCommandText,
+        plan: this.voicePlanText,
+        compact: compact,
+        showClose: true,
+        captureBusy: this.captureBusy,
+        needsConfirmation: this.voiceNeedsConfirmation,
+        parsing: this.voiceParsing,
+        onConfirm: () => { this.executeVoiceCommand('确认执行'); },
+        onCancel: () => { Haptics.hard(); this.emergencyStop(); },
+        onCapture: () => { Haptics.hard(); this.capture(); },
+        onToggleListening: () => this.toggleVoiceListening(),
+        onOpenConnection: () => this.openConnectionSheet(),
+        onClose: () => this.closeVoiceOverlay()
       })
-      .hitTestBehavior(HitTestMode.Transparent)
     }
-    .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.ALL])
-    .width('100%').height('100%').backgroundColor(Color.Black)
-    .onAreaChange((_oldValue: Area, newValue: Area) => {
-      const width: number = Number(newValue.width);
-      const height: number = Number(newValue.height);
-      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) { return; }
-      this.landscapeContentWidth = width;
-      this.landscapeContentHeight = height;
-    })
+    .scrollBar(BarState.Off)
+    .width(compact ? Math.min(420, Math.max(280, this.surfaceWidth() * 0.36)) : '100%')
+    .constraintSize({ maxHeight: compact ? Math.max(120, this.surfaceHeight() - Math.max(8, this.safeTop) - 72) : 280 })
+    .borderRadius(18)
+    .shadow({ radius: 18, color: '#40000000', offsetY: 6 })
   }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
     HdsNavigation(this.pageStack) {
       if (this.isLandscape) {
-        this.LandscapeHome()
-      } else {
-        Column({ space: 6 }) {
-          // Tier 1: Fixed unified 16:9 camera preview (connection indicators moved inside ConnectionSheet)
+        Stack({ alignContent: Alignment.BottomStart }) {
           Column() {
-            this.PortraitCameraCard()
-          }.width('100%').padding({ left: 14, right: 14, top: 4 })
+            this.MapWorkspace(true)
+          }
+          .width('100%').height('100%')
+          .padding({
+            top: Math.max(8, this.safeTop),
+            bottom: Math.max(10, this.safeBottom),
+            left: Math.max(12, this.safeLeft),
+            right: Math.max(12, this.safeRight)
+          })
+          .backgroundColor(Color.Black)
 
-          // Tiers 2-4: Only the middle region changes across the 5 modes; Speed + Stop + HdsTabs stay fixed
-          // Order: 0 建模 - 1 地图 - 2 驾驶 (默认) - 3 语音 - 4 巡检
-          Stack({ alignContent: Alignment.Bottom }) {
-            HdsTabs({ index: this.activeMode, controller: this.tabsController }) {
-              // Tab 0: Modeling mode (offline RGB-D reconstruction preview + live sensor readiness)
-              TabContent() {
-                Column() {
-                  ModelingPanel({
-                    connected: this.connected,
-                    astraReady: this.astraReady,
-                    lidarReady: this.lidarReady,
-                    frontMm: this.frontMm,
-                    landscape: false
-                  })
-                }
-                .width('100%').height('100%')
-                .justifyContent(FlexAlign.Start)
-                .padding({ left: 14, right: 14, top: 4, bottom: 98 })
-              }
-              .tabBar(new BottomTabBarStyle(
-                this.tabBarSymbol($r('sys.symbol.square_stack_3d'), '#9C7CFF', $r('app.color.text_secondary')), '建模')
-                .labelStyle({ unselectedColor: $r('app.color.text_secondary'), selectedColor: '#9C7CFF' }))
-
-              // Tab 1: Map mode (map + status only; camera, speed and stop are unified)
-              TabContent() {
-                Column() {
-                  MapScreen({
-                    landscape: false,
-                    connected: this.connected,
-                    pose: this.mapPose,
-                    goal: this.mapGoal,
-                    path: this.mapPath,
-            localPath: this.mapLocalPath,
-            safetyWarning: this.mapSafetyWarning,
-                    obstacles: this.mapObstacles,
-                    speed: this.mapSpeed,
-                    cameraFrame: $cameraFrame,
-                    secondaryCameraFrame: $mapSecondaryFrame,
-                    secondaryPreviewFps: this.mapSecondaryFps,
-                    cameraSource: this.cameraSource,
-                    astraReady: this.astraReady,
-                    orangePiReady: this.orangePiReady,
-                    cameraStatus: this.cameraStatus,
-                    previewFps: this.previewFps,
-                    lidarReady: this.lidarReady,
-                    frontMm: this.frontMm,
-                    leftMm: this.sector270Mm,
-                    rightMm: this.sector90Mm,
-                    running: this.navigationRunning,
-                    busy: this.autonomyBusy,
-                    status: this.autonomyMessage,
-                    onTarget: (goal: MapPoint) => this.requestMapTarget(goal),
-                    onInvalidTarget: () => this.invalidMapTarget(),
-                    onSpeed: (value: number) => this.changeMapSpeed(value),
-                    onCameraSwitch: () => this.switchMapCamera(),
-                    onStop: () => this.stopMap()
-                  })
-                }
-                .width('100%').height('100%')
-                .justifyContent(FlexAlign.Start)
-                .padding({ left: 14, right: 14, top: 4, bottom: 98 })
-              }
-              .tabBar(new BottomTabBarStyle(
-                this.tabBarSymbol($r('sys.symbol.map'), '#1677FF', $r('app.color.text_secondary')), '地图')
-                .labelStyle({ unselectedColor: $r('app.color.text_secondary'), selectedColor: '#1677FF' }))
-
-              // Tab 2: Drive mode (default)
-              TabContent() {
-                Column() {
-                  DriveControls({ connected: this.connected, activeKey: this.activeKey, sliderSpeed: this.sliderSpeed,
-                    canStart: (key: string) => this.pressedKey.length === 0,
-                    onStart: (key: string) => this.beginAction(key, true),
-                    onEnd: (key: string) => this.endAction(key),
-                    onCapture: () => { Haptics.hard(); this.capture(); },
-                    onSpeedChange: (value: number) => this.changeSpeed(value),
-                    onUnavailable: () => this.showUnavailable() })
-                    .opacity(this.homeAnimStep3).translate({ y: this.homeAnimStep3 ? 0 : 20 })
-                }
-                .width('100%').height('100%')
-                .justifyContent(FlexAlign.Center)
-                .padding({ left: 14, right: 14, top: 4, bottom: 98 })
-              }
-              .tabBar(new BottomTabBarStyle(
-                this.tabBarSymbol($r('sys.symbol.car'), $r('app.color.accent_green'), $r('app.color.text_secondary')), '驾驶')
-                .labelStyle({ unselectedColor: $r('app.color.text_secondary'), selectedColor: $r('app.color.accent_green') }))
-
-              // Tab 3: Voice mode (dual-edge flow light)
-              TabContent() {
-                Column() {
-                  VoiceControlPanel({
-                    listening: this.voiceListening,
-                    connected: this.connected,
-                    previewReady: this.previewReady,
-                    transcript: this.voiceTranscript,
-                    command: this.voiceCommandText,
-                    plan: this.voicePlanText,
-                    captureBusy: this.captureBusy,
-                    needsConfirmation: this.voiceNeedsConfirmation,
-                    parsing: this.voiceParsing,
-                    onConfirm: () => { this.executeVoiceCommand('确认执行'); },
-                    onCancel: () => { Haptics.hard(); this.emergencyStop(); },
-                    onCapture: () => { Haptics.hard(); this.capture(); },
-                    onToggleListening: () => this.toggleVoiceListening(),
-                    onOpenConnection: () => this.openConnectionSheet()
-                  })
-                }
-                .width('100%').height('100%')
-                .justifyContent(FlexAlign.Start)
-                .padding({ left: 14, right: 14, top: 4, bottom: 98 })
-              }
-              .tabBar(new BottomTabBarStyle(
-                this.tabBarSymbol($r('sys.symbol.mic'), '#1AD0F1', $r('app.color.text_secondary')), '语音')
-                .labelStyle({ unselectedColor: $r('app.color.text_secondary'), selectedColor: '#1AD0F1' }))
-
-              // Tab 4: Patrol mode (seamless background + dual-edge flow light)
-              TabContent() {
-                Column() {
-                  PatrolControlPanel({
-                    connected: this.connected,
-                    previewReady: this.previewReady,
-                    modelReady: this.modelReady,
-                    running: this.patrolMode,
-                    busy: this.autonomyBusy,
-                    status: this.autonomyMessage,
-                    lastDetection: this.lastDetectionText,
-                    lastDetectionTime: this.lastDetectionTime,
-                    captureBusy: this.captureBusy,
-                    compact: false,
-                    onTogglePatrol: () => this.togglePatrol(),
-                    onCapture: () => { Haptics.hard(); this.capture(); },
-                    onOpenConnection: () => this.openConnectionSheet()
-                  })
-                }
-                .width('100%').height('100%')
-                .justifyContent(FlexAlign.Start)
-                .padding({ left: 14, right: 14, top: 4, bottom: 98 })
-              }
-              .tabBar(new BottomTabBarStyle(
-                this.tabBarSymbol($r('sys.symbol.magnifyingglass'), '#FFB22E', $r('app.color.text_secondary')), '巡检')
-                .labelStyle({ unselectedColor: $r('app.color.text_secondary'), selectedColor: '#FFB22E' }))
-            }
-            .width('100%').height('100%')
-            .backgroundColor($r('app.color.page_background'))
-            .onChange((index: number) => { this.selectMode(index); })
-            .blurStrategy(BlurStrategy.ENABLE)
-            .barOverlap(false)
-            .barPosition(BarPosition.End)
-            .barHeight(58)
-            .vertical(false)
-            .scrollable(false)
-            .barBackgroundColor($r('app.color.panel_background'))
-            .divider({ mode: DividerMode.VISIBLE, style: { strokeWidth: 0.5, color: $r('app.color.control_border') } })
-
-            // Unified fixed speed slider + emergency stop button pinned directly above HdsTabs
-            Column({ space: 6 }) {
-              Row({ space: 8 }) {
-                Text(`速度 ${this.activeMode === 1 ? this.mapSpeed : this.sliderSpeed}`)
-                  .width(58).fontSize(12).fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.text_control'))
-                Slider({
-                  value: this.activeMode === 1 ? this.mapSpeed : this.sliderSpeed,
-                  min: 0, max: 100, step: 1, style: SliderStyle.OutSet
-                })
-                  .layoutWeight(1)
-                  .selectedColor($r('app.color.accent_green'))
-                  .enabled(!this.patrolMode)
-                  .accessibilityText(`行驶速度 ${this.activeMode === 1 ? this.mapSpeed : this.sliderSpeed}`)
-                  .onChange((value: number) => {
-                    if (Date.now() - this.lastLandscapeSliderVibration > 80) {
-                      Haptics.soft();
-                      this.lastLandscapeSliderVibration = Date.now();
-                    }
-                    if (this.activeMode === 1) { this.changeMapSpeed(value); } else { this.changeSpeed(value); }
-                  })
-              }
-              .width('100%').height(38).padding({ left: 10, right: 10 })
-              .backgroundColor($r('app.color.panel_background')).borderRadius(12)
-              .border({ width: 1, color: $r('app.color.control_border') })
-
-              Button('停车 · 急停')
-                .width('100%').height(42).fontSize(14).fontWeight(FontWeight.Bold)
-                .fontColor($r('app.color.white')).backgroundColor($r('app.color.danger')).borderRadius(13)
-                .scale({ x: this.pressedAction === 'portrait_stop' ? 0.97 : 1,
-                  y: this.pressedAction === 'portrait_stop' ? 0.97 : 1 })
-                .animation({ duration: 120, curve: Curve.EaseOut })
-                .visualEffect(this.actionEffect('portrait_stop').buildEffect())
-                .accessibilityText('停车急停')
-                .accessibilityDescription('立即停止小车移动与自动任务')
-                .onTouch((event: TouchEvent) => {
-                  if (event.type === TouchType.Down) { this.pressedAction = 'portrait_stop'; }
-                  if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.pressedAction = ''; }
-                })
-                .onClick(() => {
-                  Haptics.hard();
-                  if (this.activeMode === 1) { this.stopMap(); } else { this.emergencyStop(); }
-                })
+          if (this.voicePanelOpen && !this.driveOpen && !this.galleryOpen && !this.showConnection) {
+            Column() {
+              this.VoiceOverlay(true)
             }
             .width('100%')
-            .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-            .backgroundColor($r('app.color.page_background'))
-            .margin({ bottom: 58 })
+            .alignItems(HorizontalAlign.Start)
+            .padding({
+              left: Math.max(12, this.safeLeft),
+              right: Math.max(12, this.safeRight),
+              bottom: Math.max(12, this.safeBottom)
+            })
+            .hitTestBehavior(HitTestMode.Transparent)
           }
-          .layoutWeight(1).width('100%')
+        }
+        .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], this.galleryOpen ? [] : [LayoutSafeAreaEdge.ALL])
+        .width('100%').height('100%').backgroundColor(Color.Black)
+        .onAreaChange((_oldValue: Area, newValue: Area) => {
+          const width: number = Number(newValue.width);
+          const height: number = Number(newValue.height);
+          if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) { return; }
+          this.landscapeContentWidth = width;
+          this.landscapeContentHeight = height;
+        })
+      } else {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Column({ space: 8 }) {
+            ConnectionIndicators({
+              connected: this.connected,
+              astraReady: this.astraReady,
+              orangePiReady: this.orangePiReady,
+              lidarReady: this.lidarReady,
+              modelReady: this.modelReady,
+              onOpen: () => this.openConnectionSheet()
+            })
+            Column() {
+              this.MapWorkspace(false)
+            }.width('100%').layoutWeight(1)
+          }
+          .width('100%').height('100%')
+          .padding({ left: 14, right: 14, top: 6, bottom: 12 + this.safeBottom })
+          .backgroundColor($r('app.color.page_background'))
+
+          if (this.voicePanelOpen && !this.driveOpen && !this.galleryOpen && !this.showConnection) {
+            Column() {
+              this.VoiceOverlay(false)
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, bottom: 64 + this.safeBottom })
+            .hitTestBehavior(HitTestMode.Transparent)
+          }
         }
         .width('100%').height('100%')
         .backgroundColor($r('app.color.page_background'))
@@ -2926,11 +2501,11 @@ struct Index {
     .hideTitleBar(this.isLandscape)
     .hideBackButton(true)
     .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
-    .backgroundColor(this.isLandscape ? Color.Black : $r('app.color.page_background'))
-    .onAreaChange((oldValue: Area, newValue: Area) => {
+    .backgroundColor(this.isLandscape ? (this.galleryOpen ? $r('app.color.gallery_background') : Color.Black) : $r('app.color.page_background'))
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
       this.updateViewport(Number(newValue.width), Number(newValue.height));
     })
-    .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], this.isLandscape ?
+    .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], this.isLandscape && !this.galleryOpen ?
       [LayoutSafeAreaEdge.ALL] : [])
     .titleBar({
       enableComponentSafeArea: true,
@@ -2947,7 +2522,7 @@ struct Index {
             menuStyle: { backgroundColor: $r('app.color.input_background'), iconColor: $r('app.color.text_primary') } } }
       },
       content: {
-        title: { mainTitle: 'Astra Plus Drive' },
+        title: { mainTitle: 'Astra Plus' },
         menu: { maxCount: 2, value: [
           { content: { label: '连接', icon: $r('sys.symbol.connection'), isEnabled: true,
             action: () => { Haptics.hard(); this.openConnectionSheet(); } } },
@@ -2966,21 +2541,22 @@ struct Index {
         this.localizationPicking = false; this.localizationHint = null; this.syncMapSecondary();
       }
     })
-    if ((this.activeMode === 4 || this.patrolMode) && !this.galleryOpen && !this.showConnection) {
-      PatrolModeGlow()
+    if ((this.voicePanelOpen || this.voiceMode || this.voiceListening) &&
+      !this.driveOpen && !this.galleryOpen && !this.showConnection) {
+      VoiceModeGlow()
         .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
         .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.ALL])
         .hitTestBehavior(HitTestMode.None)
-    } else if ((this.activeMode === 3 || this.voiceMode) && !this.galleryOpen && !this.showConnection) {
-      VoiceModeGlow()
+    } else if (this.patrolMode && !this.driveOpen && !this.galleryOpen && !this.showConnection) {
+      PatrolModeGlow()
         .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
         .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.ALL])
         .hitTestBehavior(HitTestMode.None)
     }
     }
     .width(LayoutPolicy.matchParent).height(LayoutPolicy.matchParent)
-    .backgroundColor(this.isLandscape ? Color.Black : $r('app.color.panel_background'))
-    .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], this.isLandscape ?
+    .backgroundColor(this.isLandscape ? (this.galleryOpen ? $r('app.color.gallery_background') : Color.Black) : $r('app.color.page_background'))
+    .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], this.isLandscape && !this.galleryOpen ?
       [LayoutSafeAreaEdge.ALL] : [LayoutSafeAreaEdge.BOTTOM])
   }
 }
